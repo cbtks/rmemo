@@ -426,7 +426,7 @@ plans-exec とサブエージェントは、この節を実装の正とする。
   - 元の版の `tests/test_commands.py` から、GUI に依存しない動き (kill-line の追記、delete-char の書記素単位、insert-tab、select-all、Windows のキーアサインでの違いなど) をテストとして書き起こす。
 - 完了条件: `cargo test -p memo-core editor` が PASS する。
 
-### S10. memo-core: preview と instance  [~] 実行中
+### S10. memo-core: preview と instance  [x] 完了
 - 担当: general-purpose
 - 依存: S5
 - 対象: `crates/memo-core/src/{preview,instance}.rs`
@@ -681,6 +681,19 @@ plans-exec とサブエージェントは、この節を実装の正とする。
     - 表示行での移動の目標の列
     - 矢印キーなどで動かすときの `move_to`
     - IME の確定した文字を `type_text` に渡すこと
+- 2026-12-06 S10: `preview.rs` と `instance.rs` を移した。
+  - テストは preview 69 件、instance 36 件が PASS。instance のテストには、2 つのプロセスでの受け渡しと、2 つのプロセスが同時にサーバになろうとする場合を含む。memo-core 全体では 345 件が PASS し、`make lint` も通った。
+  - preview の作り:
+    - comrak の AST を加工して作る。行番号は sourcepos から付ける。
+    - text モードでは、生の HTML を文字に変える。
+    - 危険な URL (javascript: など) のリンクは外す。markdown-it はソースの表記をそのまま文字として残すが、comrak では中身の文字だけが残る。
+  - markdown-it との違いで、期待値を直したのは 1 か所だけ: 取り消し線が `<s>` ではなく `<del>` になる。
+  - text モードで、`a` の行の直後に `<div>` の行が続くとき、markdown-it は 1 つの段落にするが、comrak では 2 つの段落になる。
+  - instance の作り:
+    - 認証は HMAC-SHA256 の challenge-response で、HMAC は sha2 を使って書いた。
+    - メッセージは「4 バイトの長さ + JSON」。
+    - Windows の名前付きパイプは、interprocess ではタイムアウトを設定できない。受信側は、同時に処理する接続を 8 までにした。
+  - Windows 向けの確認: `rustup target add x86_64-pc-windows-gnu` を入れ、`cargo check -p memo-core --all-targets --target x86_64-pc-windows-gnu` が通ることを確かめた。Windows での実行は、CI で確かめる。
 
 ## 改訂履歴
 
