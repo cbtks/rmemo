@@ -782,6 +782,26 @@ plans-exec とサブエージェントは、この節を実装の正とする。
     - フォントの代わりを順に探す: BIZ UDゴシック → BIZ UDGothic → MS ゴシック → MS Gothic。
   - CI: desktop-file-utils と、install / uninstall を確かめるステップを加えた。
   - Windows 向けの `clippy -D warnings` (gnu target) は通った。Windows での実行と CI はまだ確かめていない。S22 で push した後に CI を確かめるまで、このステップは完了にしない。
+- 2026-12-06 S12〜S14 の手動確認: 利用者が `14ec9ad` の版を試した。
+  - OK だった項目: ファイル、セッション、外部での変更、検索と置換、メニュー、フォントの選択、プレビュー、二重起動。
+  - 指摘:
+    - キー操作一覧と About の窓の見出しが、文字化けする。
+    - About の Slint のロゴが、大きすぎる。
+  - 原因の見立て:
+    - GNOME の Wayland では、winit が sctk-adwaita で窓の枠を自分で描く。
+    - sctk-adwaita の `ab_glyph` は、1 つのフォントだけで描き、無い文字を別のフォントで補わない。そのため日本語が化ける。
+  - 対応: 修正をサブエージェントに任せた。
+  - 片付け: S15 のサブエージェントが、標準入力を待つ python のシェルを残していたので、止めた。
+- 2026-12-06 窓の見出しの文字化けを直した。
+  - 直し方: Linux だけ、winit の feature `wayland-csd-adwaita-crossfont` を有効にした。crossfont は、無い文字を別のフォントで補う。
+  - crossfont を vendor した理由:
+    - sctk-adwaita 0.10.1 が求める crossfont 0.8 は、fontconfig-sys 5 に依存する。
+    - Slint の fontique は fontconfig-sys 6 に依存する。
+    - 両方が `links="fontconfig"` を持つので、同時には使えない。
+  - そのため、crossfont 0.9.0 (Apache-2.0) を `third_party/crossfont` に置き、`[patch.crates-io]` で差し替えた。winit が crossfont 0.9 に対応したら外す。
+  - CI の apt に `libfreetype-dev` を加えた。
+  - About の AboutSlint は、200x110px に収めた。
+  - 利用者が 3 点を確かめ、どれも OK だった: キー操作一覧と About の見出し、日本語のタブ名でのメインの窓の見出し、ロゴの大きさ。
 
 ## 改訂履歴
 

@@ -20,6 +20,11 @@ rfd = "0.18"
 fontique = "0.12"
 tempfile = "3"
 
+# Wayland の CSD タイトルを fontconfig 経由 (glyph fallback あり) で描くため。
+# slint が使う winit と feature 統合され、ab_glyph より crossfont が優先される
+[target.'cfg(target_os = "linux")'.dependencies]
+winit = { version = "0.30", default-features = false, features = ["wayland-csd-adwaita-crossfont"] }
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",

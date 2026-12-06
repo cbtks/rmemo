@@ -102,7 +102,17 @@ export component AboutWindow inherits Window {
                 horizontal-alignment: center;
             }
 
-            AboutSlint { }
+            // AboutSlint は既定で余白いっぱいに広がる (preferred-*: 100%) ので大きさを抑える。
+            // 中の画像は縦横比を保って収まる (ロゴ約 144px 幅 + 版数の行)
+            HorizontalLayout {
+                alignment: center;
+                AboutSlint {
+                    preferred-width: 200px;
+                    max-width: 200px;
+                    preferred-height: 110px;
+                    max-height: 110px;
+                }
+            }
 
             HorizontalLayout {
                 alignment: center;
