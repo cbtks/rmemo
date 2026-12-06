@@ -92,10 +92,10 @@ fn run() -> Result<(), slint::PlatformError> {
         }
     }
     #[cfg(windows)]
-    let _size_sync = {
-        // 窓 (HWND) はイベントループが回り出してから作られる。作られたら枠の配色を外観に合わせる
-        // (起動前に呼んでも HWND が無く、強制したライトでもタイトルバーが暗いままになる)。
-        // メニューバーは少し遅れて作られるので、もう一度合わせる。
+    {
+        // 窓 (HWND) はイベントループが回り出してから作られる。作られたら、メニューバーの分だけ窓を
+        // 高くし (W2)、枠の配色を外観に合わせる (起動前に呼んでも HWND が無く、強制したライトでも
+        // タイトルバーが暗いままになる)。メニューバーが遅れて付いたときのために、もう一度行う。
         let weak = ui.as_weak();
         let app2 = app.clone();
         let _ = slint::spawn_local(async move {
@@ -104,25 +104,17 @@ fn run() -> Result<(), slint::PlatformError> {
             if ui.window().winit_window().await.is_err() {
                 return;
             }
+            let fitted = winos::fit_frame_to_menu(ui.window());
             app2.borrow().apply_title_bars();
             let app3 = app2.clone();
+            let weak = ui.as_weak();
             slint::Timer::single_shot(std::time::Duration::from_millis(300), move || {
+                if !fitted && let Some(ui) = weak.upgrade() {
+                    winos::fit_frame_to_menu(ui.window());
+                }
                 app3.borrow().apply_title_bars();
             });
         });
-        // 窓の枠の大きさと Slint の大きさがずれたら (W2) 補正する。ずれていなければ何もしない
-        let weak = ui.as_weak();
-        let timer = slint::Timer::default();
-        timer.start(
-            slint::TimerMode::Repeated,
-            std::time::Duration::from_millis(250),
-            move || {
-                if let Some(ui) = weak.upgrade() {
-                    winos::sync_client_size(ui.window());
-                }
-            },
-        );
-        timer
-    };
+    }
     ui.run()
 }

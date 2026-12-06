@@ -68,8 +68,11 @@ impl App {
     }
 
     /// ウィンドウを前面に出す (最小化を戻して、フォーカスを求める)。Wayland では前面に出せないことがある
-    /// ので、できる範囲の努力。Windows は winit の `focus_window` (Alt キーを偽装する) を使わず、
-    /// `winos::raise` だけで前面に出す。
+    /// ので、できる範囲の努力。
+    ///
+    /// Windows では `show()` を呼ばず、`winos::raise` だけで前面に出す。表示している窓に `show()` を
+    /// 呼び直すと、そのあと IME の変換モードが 0 のままになり、半角/全角で日本語入力に切り替えられなく
+    /// なる (W4。実機で確かめた)。
     pub fn raise_window(&self) {
         use slint::ComponentHandle;
         let Some(ui) = self.ui.upgrade() else { return };
@@ -84,13 +87,5 @@ impl App {
         }
         crate::winos::raise(ui.window());
         ui.invoke_focus_editor();
-        // 活性化のメッセージが処理されたあとで、IME と窓の大きさを確かめる
-        let weak = ui.as_weak();
-        slint::Timer::single_shot(Duration::from_millis(100), move || {
-            if let Some(ui) = weak.upgrade() {
-                crate::winos::reassert_ime(ui.window());
-                crate::winos::sync_client_size(ui.window());
-            }
-        });
     }
 }

@@ -1,4 +1,4 @@
-//! Windows 専用の仕上げ (ウィンドウを前面に出す、タイトルバーとメニューの配色、大きさのずれの補正)。
+//! Windows 専用の仕上げ (ウィンドウを前面に出す、タイトルバーとメニューの配色、メニューバーの分の窓の高さ)。
 //! どれも best effort で、失敗は `errlog` に記録するだけ。Windows 以外では何もしない。
 
 /// ウィンドウの HWND。取れなければ None (ウィンドウがまだ無い、テストのバックエンドなど)。
@@ -26,9 +26,8 @@ pub fn allow_set_foreground() {
 
 /// ウィンドウを前面に出す (最小化を戻して、フォアグラウンドにする)。
 ///
-/// winit の `focus_window` は使わない。あれは Alt キーの押下と解放を `SendInput` で偽装するので、
-/// 窓がメニューバーを持つと Alt の解放でメニューの操作モードに入り、IME が切り替わらなくなる
-/// (W4) 疑いがある。`SetForegroundWindow` は、送った側の `AllowSetForegroundWindow` で通るはず。
+/// `SetForegroundWindow` は、送った側 (2 つ目の起動) の `AllowSetForegroundWindow` で通る。
+/// winit の `focus_window` (Alt キーを `SendInput` で偽装する) は要らないので使わない。
 /// 通らなかったときは、最前面に出して戻すだけ (活性化しない) にして、タスクバーを点滅させる。
 pub fn raise(window: &slint::Window) {
     #[cfg(windows)]
@@ -63,21 +62,6 @@ pub fn raise(window: &slint::Window) {
     let _ = window;
 }
 
-/// 前面に出したあとで、IME を許可し直す (W4 の保険)。窓が活性のときだけ。
-pub fn reassert_ime(window: &slint::Window) {
-    #[cfg(windows)]
-    {
-        use slint::winit_030::WinitWindowAccessor;
-        window.with_winit_window(|w| {
-            if w.has_focus() {
-                w.set_ime_allowed(true);
-            }
-        });
-    }
-    #[cfg(not(windows))]
-    let _ = window;
-}
-
 /// 窓の枠 (タイトルバー、メニューバー、ポップアップのメニュー) の配色を外観に合わせる。
 ///
 /// `pref` は外観の選択 (None: システムに合わせる、Some(false): ライト、Some(true): ダーク)。
@@ -97,33 +81,39 @@ pub fn apply_chrome(window: &slint::Window, pref: Option<bool>, dark: bool) {
     let _ = (window, pref, dark);
 }
 
-/// Windows の窓の枠の大きさと Slint が持つ大きさが違えば、本当の大きさの `WM_SIZE` を窓に送って合わせる
-/// (W2 の補正)。補正したら true。
-pub fn sync_client_size(window: &slint::Window) -> bool {
+/// ネイティブのメニューバーを付けて縮んだクライアント領域を、窓をメニューバーの高さだけ高くして戻す (W2)。
+///
+/// winit はメニューの無い窓として大きさを決めて作り、そのあと muda が `SetMenu` でメニューバーを付ける。
+/// するとクライアント領域がメニューバーの高さだけ縮むが、OpenGL (WGL) の描画面は作ったときの高さのまま
+/// 残る。DWM がそれをクライアント領域に縮めて映すので、上にメニューバーの高さの黒い帯が出て、表示と
+/// クリックの位置がずれる。窓の大きさが本当に変われば描画面も作り直されるので、ここで 1 回変える。
+/// クライアント領域も Slint の頼んだ大きさに戻るので、セッションに保存する大きさも起動のたびに縮まない。
+///
+/// メニューバーがまだ付いていなければ何もせず false (あとでもう一度呼ぶ)。付いていれば true。
+pub fn fit_frame_to_menu(window: &slint::Window) -> bool {
     #[cfg(windows)]
     {
-        win::sync_client_size(window)
+        win::fit_frame_to_menu(window)
     }
     #[cfg(not(windows))]
     {
         let _ = window;
-        false
+        true
     }
 }
 
 #[cfg(windows)]
 mod win {
-    use std::sync::atomic::{AtomicU32, Ordering};
-
     use windows_sys::Win32::Foundation::RECT;
     use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
     use windows_sys::Win32::Graphics::Gdi::{
         RDW_FRAME, RDW_INVALIDATE, RDW_UPDATENOW, RedrawWindow,
     };
     use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryA};
+    use windows_sys::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        DrawMenuBar, GetClientRect, IsIconic, IsZoomed, SIZE_MAXIMIZED, SIZE_RESTORED,
-        SendMessageW, WM_SIZE,
+        DrawMenuBar, GWL_EXSTYLE, GWL_STYLE, GetMenu, GetWindowLongPtrW, GetWindowRect, IsIconic,
+        IsZoomed, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SendMessageW, SetWindowPos,
     };
 
     use super::hwnd;
@@ -205,46 +195,122 @@ mod win {
         }
     }
 
-    static LOGGED: AtomicU32 = AtomicU32::new(0);
+    /// メニューバーの有無で変わる、窓の枠の高さの差 (物理 px)。
+    fn menu_bar_extra(h: isize) -> Option<i32> {
+        // SAFETY: h は生きているウィンドウの HWND。RECT は書き込み先として有効。
+        unsafe {
+            let style = GetWindowLongPtrW(h as _, GWL_STYLE) as u32;
+            let ex = GetWindowLongPtrW(h as _, GWL_EXSTYLE) as u32;
+            let dpi = GetDpiForWindow(h as _);
+            let adjust = |menu: i32| -> Option<i32> {
+                let mut rc = RECT {
+                    left: 0,
+                    top: 0,
+                    right: 100,
+                    bottom: 100,
+                };
+                (AdjustWindowRectExForDpi(&mut rc, style, menu, ex, dpi) != 0)
+                    .then_some(rc.bottom - rc.top)
+            };
+            Some(adjust(1)? - adjust(0)?)
+        }
+    }
 
-    pub fn sync_client_size(window: &slint::Window) -> bool {
-        let Some(h) = hwnd(window) else { return false };
-        // SAFETY: h は生きているウィンドウの HWND。rc は書き込み先として有効。
-        let (w, ht, zoomed) = unsafe {
-            if IsIconic(h as _) != 0 {
+    pub fn fit_frame_to_menu(window: &slint::Window) -> bool {
+        hwnd(window).is_some_and(fit_hwnd_to_menu)
+    }
+
+    /// `fit_frame_to_menu` の本体 (テストのため HWND で受ける)。
+    pub(super) fn fit_hwnd_to_menu(h: isize) -> bool {
+        // SAFETY: h は生きているウィンドウの HWND。UI スレッドから呼ぶ。
+        unsafe {
+            if GetMenu(h as _).is_null() {
                 return false;
             }
+            // 最小化と最大化のときは大きさを変えない (最大化なら描画面も作り直されている)
+            if IsIconic(h as _) != 0 || IsZoomed(h as _) != 0 {
+                return true;
+            }
+        }
+        let Some(extra) = menu_bar_extra(h).filter(|&e| e > 0) else {
+            return true;
+        };
+        // SAFETY: 同上。rc は書き込み先として有効。
+        unsafe {
             let mut rc: RECT = std::mem::zeroed();
-            if GetClientRect(h as _, &mut rc) == 0 {
-                return false;
+            if GetWindowRect(h as _, &mut rc) == 0 {
+                return true;
             }
-            (
+            SetWindowPos(
+                h as _,
+                std::ptr::null_mut(),
+                0,
+                0,
                 rc.right - rc.left,
-                rc.bottom - rc.top,
-                IsZoomed(h as _) != 0,
-            )
-        };
-        if w <= 0 || ht <= 0 {
-            return false;
+                rc.bottom - rc.top + extra,
+                SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+            );
         }
-        let s = window.size();
-        if s.width == w as u32 && s.height == ht as u32 {
-            return false;
-        }
-        if LOGGED.fetch_add(1, Ordering::Relaxed) < 5 {
-            crate::errlog::write(&format!(
-                "[rmemo] 窓の大きさのずれを補正: Slint {}x{} / 実際 {w}x{ht}",
-                s.width, s.height
-            ));
-        }
-        let kind = if zoomed {
-            SIZE_MAXIMIZED
-        } else {
-            SIZE_RESTORED
-        };
-        let lparam = (((ht as u32) << 16) | (w as u32 & 0xffff)) as isize;
-        // SAFETY: winit の窓の手続きは WM_SIZE の lparam から大きさを読んで Resized を通知するだけ。
-        unsafe { SendMessageW(h as _, WM_SIZE, kind as usize, lparam) };
         true
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            AppendMenuW, CreateMenu, CreateWindowExW, DestroyWindow, GetClientRect, MF_STRING,
+            SetMenu, WS_OVERLAPPEDWINDOW,
+        };
+
+        use super::*;
+
+        fn wide(s: &str) -> Vec<u16> {
+            s.encode_utf16().chain(Some(0)).collect()
+        }
+
+        fn client_height(h: isize) -> i32 {
+            // SAFETY: h はこのテストで作った窓。rc は書き込み先として有効。
+            unsafe {
+                let mut rc: RECT = std::mem::zeroed();
+                assert_ne!(GetClientRect(h as _, &mut rc), 0);
+                rc.bottom - rc.top
+            }
+        }
+
+        /// メニューバーを付けると縮むクライアント領域が、元の高さに戻る (W2)。
+        /// メニューが無い窓は対象外 (false)、もう一度呼んでも同じ。
+        #[test]
+        fn fit_restores_client_height_after_menu() {
+            let class = wide("STATIC");
+            let title = wide("rmemo-test");
+            // SAFETY: 見えない窓とメニューを作り、最後に壊す。ポインタはこの間生きている。
+            unsafe {
+                let h = CreateWindowExW(
+                    0,
+                    class.as_ptr(),
+                    title.as_ptr(),
+                    WS_OVERLAPPEDWINDOW,
+                    0,
+                    0,
+                    400,
+                    300,
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    std::ptr::null(),
+                );
+                assert!(!h.is_null());
+                let h = h as isize;
+                assert!(!fit_hwnd_to_menu(h), "メニューが無ければ何もしない");
+                let before = client_height(h);
+                let menu = CreateMenu();
+                let item = wide("ファイル");
+                AppendMenuW(menu, MF_STRING, 1, item.as_ptr());
+                SetMenu(h as _, menu);
+                assert!(client_height(h) < before, "メニューバーの分だけ縮む");
+                assert!(fit_hwnd_to_menu(h));
+                assert_eq!(client_height(h), before);
+                DestroyWindow(h as _);
+            }
+        }
     }
 }
