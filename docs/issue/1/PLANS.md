@@ -373,7 +373,7 @@ plans-exec とサブエージェントは、この節を実装の正とする。
   - パーミッションと所有者のテストは `#[cfg(unix)]` にする。
 - 完了条件: `cargo test -p memo-core textio osdep` が PASS する。移したケースの数を進捗ログに記録する。
 
-### S6. memo-core: storage と theme  [ ] 未着手
+### S6. memo-core: storage と theme  [x] 完了
 - 担当: general-purpose
 - 依存: S5
 - 対象: `crates/memo-core/src/{storage,theme}.rs`
@@ -409,7 +409,7 @@ plans-exec とサブエージェントは、この節を実装の正とする。
   - `tests/test_search.py` を移す。
 - 完了条件: `cargo test -p memo-core search` が PASS する。
 
-### S9. memo-core: 文書モデルと編集のコマンド  [ ] 未着手
+### S9. memo-core: 文書モデルと編集のコマンド  [~] 実行中
 - 担当: general-purpose
 - 依存: S5、S7、S8
 - 対象: `crates/memo-core/src/editor.rs` (必要に応じて分ける)
@@ -426,7 +426,7 @@ plans-exec とサブエージェントは、この節を実装の正とする。
   - 元の版の `tests/test_commands.py` から、GUI に依存しない動き (kill-line の追記、delete-char の書記素単位、insert-tab、select-all、Windows のキーアサインでの違いなど) をテストとして書き起こす。
 - 完了条件: `cargo test -p memo-core editor` が PASS する。
 
-### S10. memo-core: preview と instance  [ ] 未着手
+### S10. memo-core: preview と instance  [~] 実行中
 - 担当: general-purpose
 - 依存: S5
 - 対象: `crates/memo-core/src/{preview,instance}.rs`
@@ -655,6 +655,14 @@ plans-exec とサブエージェントは、この節を実装の正とする。
     - encoding_rs は WHATWG の Shift_JIS なので、Python の cp932 に合わせて補った。¥ と ‾ は `＿` に置き換える。¢ £ ¬ ‖ 〜 と外字 (U+E000〜E757) は、手で書いた対応表で変換する。
     - Python と違うのは、IBM 拡張の漢字を保存したときのバイト列だけ。Python は 0xED/0xEE 台、こちらは 0xFA 台になる。どちらも読めば同じ文字になる。
   - OS ごとの関数は、`Os` と `Env` を引数に取る形にし、どちらの OS の動きも Linux 上でテストできるようにした。
+- 2026-12-06 S5〜S10 の依存: S6、S9、S10 を並行して進めるため、使う依存を先に memo-core の Cargo.toml にまとめて加えた (serde、serde_json、ropey、unicode-segmentation、comrak、interprocess、getrandom、base64、sha1、sha2)。ropey は `default-features = false, features = ["simd"]` にして、行の区切りを LF だけにした。
+- 2026-12-06 S6: `storage.rs` と `theme.rs` を移した。
+  - テストは storage 25 件、theme 4 件が PASS。元の test_storage.py の 17 関数はすべて移した。test_theme.py の `pick_scheme` と `color_scheme_name` は GtkSourceView と Adw 用なので移していない。
+  - 確かめたこと: Python 版が書いた session.json を読み、書き戻すと内容が完全に一致する。Windows 版のリモートのタブ (`/ssh:...`) を含む session.json を読んでも落ちない。
+  - ローカル時刻は、UI 側が `LocalTime` で渡す。
+  - `HtmlMode` は storage にある。S10 のプレビューでもこれを使うよう指示した。
+  - 配色の表 `Palette` (LIGHT / DARK) は、元の tkui/theme.py から移した。検索で一致した箇所の色と、変換中の文字の色は仮の値で、S11 で調整する。
+  - 未知のキー (`remote_last` など) は、次に保存するときに消える。
 
 ## 改訂履歴
 
