@@ -515,13 +515,13 @@ plans-exec とサブエージェントは、この節を実装の正とする。
   - CI の windows-latest で全件 PASS させる。
 - 完了条件: `make install PREFIX=/tmp/rmemo-test` と `make uninstall PREFIX=/tmp/rmemo-test` が成功する。CI がどちらの OS でも成功する (push するのは S22 なので、それまでは `act` で試すか、S22 の後に確かめる)。
 
-### S16. テスト全件と静的確認  [ ] 未着手
+### S16. テスト全件と静的確認  [x] 完了
 - 担当: メイン
 - 依存: S15
 - 作業: `make lint` と `make test` を実行する。
 - 完了条件: どちらも成功する。失敗があれば原因を特定し、該当するステップに戻る。テストの件数を進捗ログに記録する。
 
-### S17. 性能の確認  [ ] 未着手
+### S17. 性能の確認  [~] 実行中
 - 担当: general-purpose
 - 依存: S16
 - 作業: リリースビルドで、1 MB と 10 MB のファイルを開く時間と、キー入力の反応を測る。S3 で測った値と比べて大きく悪くなっていないことを確かめる。
@@ -802,6 +802,7 @@ plans-exec とサブエージェントは、この節を実装の正とする。
   - CI の apt に `libfreetype-dev` を加えた。
   - About の AboutSlint は、200x110px に収めた。
   - 利用者が 3 点を確かめ、どれも OK だった: キー操作一覧と About の見出し、日本語のタブ名でのメインの窓の見出し、ロゴの大きさ。
+- 2026-12-06 S16: `make lint` は警告 0 件。`make test` は memo-core 378 件と rmemo 164 件が PASS、1 件は ignored (速さを測るテスト)。Windows 向けの `cargo check` も通った (`85aa350`)。
 
 ## 改訂履歴
 
