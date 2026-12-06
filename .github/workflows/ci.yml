@@ -19,7 +19,18 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v5
+      # このリポジトリは SHA-256 のオブジェクト形式なので、actions/checkout
+      # (SHA-1 のリポジトリを作ってから取得する) は使えない。手で取得する。
+      - name: Checkout (SHA-256 repository)
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "https://x-access-token:${TOKEN}@github.com/${{ github.repository }}.git"
+          git fetch --depth=1 --no-tags origin "${{ github.sha }}"
+          git checkout --detach FETCH_HEAD
+          git remote set-url origin "https://github.com/${{ github.repository }}.git"
       - name: Install system packages (Ubuntu)
         if: runner.os == 'Linux'
         run: |
