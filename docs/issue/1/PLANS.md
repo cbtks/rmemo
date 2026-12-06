@@ -1,0 +1,596 @@
+# issue #1: memo を Rust で実装し直す
+
+- 状態: 実行中
+- issue: https://github.com/cbtks/rmemo/issues/1
+- ブランチ: `feature/issue1-rust-port`
+- 作成: 2026-12-06
+
+## 背景と目的
+
+Python で書いた cbtks/memo を、Rust と Slint で作り直す。対象と要件は次のとおり。
+
+- 元のアプリ:
+  - Ubuntu 版: main ブランチ (`c963bcc`)。Python、GTK4、GtkSourceView 5 で書かれている。
+  - Windows 版: windows ブランチ (`15e9cff`)。Python、Tkinter、paramiko で書かれている。
+- 要件 (issue #1):
+  - 元のアプリと同じ機能にする。
+  - 実装言語は Rust にする。
+  - UI には Slint を使う。
+  - Ubuntu と Windows 11 で動かす。
+
+完了の条件は次の 4 つ。
+
+1. 下の「仕様」をすべて実装している。
+2. `cargo test --workspace` が Ubuntu で全件 PASS し、CI では Ubuntu と Windows の両方で PASS している。
+3. 利用者が Ubuntu で手動の受け入れ確認 (S19) を承認している。
+4. 利用者が Windows 11 で手動の受け入れ確認 (S20) を承認している。
+
+## 現状の調査結果
+
+### rmemo リポジトリ
+
+- 中身は `README.md` と Rust 用の `.gitignore` だけ (コミット `664b2c8`)。origin は `git@github.com:cbtks/rmemo.git`、デフォルトブランチは `main`。
+- 関連する open issue と PR は無い。
+
+### 開発環境 (2026-12-06 時点)
+
+- OS は Ubuntu 26.04.1 LTS、デスクトップは Wayland で動いている。入力メソッドは fcitx5 5.1.19。
+- Rust は rustc / cargo 1.100.1。
+- 未導入のもの: `pkg-config` と `libfontconfig1-dev`。Slint は fontique を経由して fontconfig-sys を使うため、この 2 つが無いと `cargo build` が失敗する。調査用のプローブでは、`cargo check` が通るところまでしか確かめていない。
+- パスワード無しで使える sudo は無い。apt での導入は利用者に依頼する。
+- Windows 11 の実機はこの環境に無い。Windows での確認は CI と利用者の実機で行う。
+
+### Slint (調査時点の最新は 1.19.1)
+
+- ライセンスは `GPL-3.0-only OR Royalty-free 2.0 OR Software 3.0` から選ぶ。Royalty-free を選ぶ場合は、About 画面に `AboutSlint` を表示する必要がある。元の memo は MIT ライセンス。
+- `FocusScope.capture-key-pressed` で、すべてのキーを TextEdit より先に受け取れる。Ctrl、Alt、Shift の修飾も判別できる。
+- `TextEdit` について:
+  - できること: `set-selection-offsets` (UTF-8 のバイト位置で指定)、`undo` / `redo`、`select-all`、`cut` / `copy` / `paste`。
+  - できないこと: カーソル位置の取得、一部分だけ色を変える装飾、行番号、カーソル位置へのスクロール、undo の単位のまとめ方の制御。
+  - 素の `TextInput` は、カーソル位置 (`cursor-position-byte-offset`) を取得できる。
+- そろっている部品: `MenuBar` / `Menu` / `MenuItem`、`Palette.color-scheme` (OS のダーク設定に追従する)、Rust 側の `on_close_requested`。
+- 無い部品: 動くタブ (自前で作る)、ファイルダイアログ (rfd 0.18 を使う)、クリップボード (arboard 3.7 を使う)。
+- IME: winit バックエンドが Preedit / Commit を処理している。日本語入力が実際に使えるかは未確認。
+- テスト: `i-slint-backend-testing` を使えば画面なしで UI のテストができる。
+- 出典: https://slint.dev/terms-and-conditions 、https://docs.slint.dev/latest/docs/slint/reference/std-widgets/views/textedit/ 、registry にある slint 1.19.1 のソース。
+
+### 元の memo の機能 (調査の要約)
+
+- 共通のロジックはどれも GUI に依存しないモジュールに分かれていて、それぞれ pytest がある。各モジュールは数百行規模。
+
+  | モジュール | 内容 |
+  |---|---|
+  | `keymap.py` | キーの正規化、キー表 (Emacs / Windows の 2 種類)、C-x と ESC の状態機械 |
+  | `search.py` | smart case の検索、インクリメンタルサーチ (ISearch)、置換 (QueryReplace) |
+  | `textio.py` | 文字コード、改行、BOM、原子的な保存、外部変更の検知 (DiskStamp) |
+  | `storage.py` | `~/.memo`、無名メモの名前、`session.json` |
+  | `theme.py` | 外観の決め方 |
+  | `preview.py` | Markdown から HTML を作る。Mermaid、CSP、行番号に対応 |
+
+- GTK に依存する部分:
+  - window、tab、commands、fileops、isearch_ui、mouse。
+  - 編集領域は GtkSourceView。使っている機能は、undo のまとめ、行番号、現在行の強調、表示行単位の移動、字下げ。
+- Windows 版だけにある機能:
+  - remote-ssh。`/ssh:user@host#port:/path` の形の場所を paramiko の SFTP で読み書きする。ローカルとリモートを切り替える自作のファイルダイアログを使う。
+  - 文字コードの自動判定 (UTF-8 → CP932)。CP932 で開いたファイルは CP932 のまま保存し、表せない文字は `＿` に置き換える。
+  - 新しく作る文書の改行は、保存先がローカルなら CRLF、リモートなら LF。
+  - データは `%APPDATA%\memo` に置く。
+  - 二重起動の防止は、名前付きパイプと JSON と authkey を使った自前の仕組み。
+  - タブの帯 (◀ ▶ ▼ +)、IME で変換中の文字のフォント、Win32 API でのクリップボードの読み書き (CRLF に変換する)、エラーログ。
+- Ubuntu 版との違い:
+  - 右クリックで貼り付けるとき、Ubuntu 版は選択範囲を置き換えず、Windows 版は置き換える。
+  - Ubuntu 版のプレビューは `/usr/bin/google-chrome` で開き、Windows 版は既定のブラウザで開く。
+  - 既定のフォントは、Ubuntu 版が Noto Sans Mono CJK JP、Windows 版が BIZ UDゴシック。
+- 詳しい仕様は、元のリポジトリの `README.md`、`CLAUDE.md`、`docs/issue/*/PLANS.md`、各モジュールの実装とテストにある。
+
+## プロジェクトの流儀
+
+新しいリポジトリなので、まだ決まりが無い。元の memo の決まりに合わせて、次のように決める。S21 で `CLAUDE.md` と `README.md` に書く。
+
+- ビルド: `cargo build --workspace`。リリース用は `cargo build --release`。
+- 実行: `make run` (中身は `cargo run -p rmemo --`)。
+- テストの部分実行: `cargo test -p memo-core <テスト名の一部>`
+- テストの全件実行: `make test` (中身は `cargo test --workspace`)
+- 静的確認: `cargo fmt --all --check` と `cargo clippy --workspace --all-targets -- -D warnings`
+- 導入と削除: `make install` / `make uninstall`。sudo は使わない。`PREFIX` の既定は `~/.local`。試すときは `PREFIX=/tmp/xxx` を渡す。
+- 実際のデータ (`~/.rmemo` と Python 版の `~/.memo`) に触れないために:
+  - テストでは必ず `RMEMO_DIR` を一時ディレクトリに向ける。
+  - 手動確認でも `RMEMO_DIR` を一時ディレクトリに向けて試す。
+- sudo: パスワード無しの許可は無い。apt での導入は、利用者に `! sudo apt install ...` で実行してもらう。
+- コミットメッセージ:
+  - 日本語で書く。
+  - 1 行目は要約で、末尾に `(#1)` を付ける。例: `キーマップの状態機械を移植 (#1)`
+  - 2 行目は空行にする。3 行目以降に、必要なら詳細を書く。
+- PR 本文は次の順に書く: `## 概要` / `## 変更内容` / `## テスト` / `## 手動確認` / `Closes #1`
+- ドキュメント: 利用者向けは `README.md`、開発の手順は `CLAUDE.md`。
+
+## 方式
+
+### 全体の構成 (案)
+
+Cargo のワークスペースを、2 つの crate に分ける。
+
+```
+Cargo.toml                 ワークスペース
+crates/memo-core/          GUI に依存しないロジック (Slint を使わない)
+  src/keymap.rs            キーの正規化、キー表 (Emacs / Windows)、状態機械
+  src/search.rs            smart case の検索、ISearch、QueryReplace
+  src/textio.rs            UTF-8 / CP932、改行、BOM、原子的な保存、DiskStamp
+  src/storage.rs           データディレクトリ、無名メモの名前、session.json
+  src/osdep.rs             OS ごとの違い (データの場所、既定のフォント、既定の改行、URL を開く)
+  src/theme.rs             外観の正規化と配色の表
+  src/preview.rs           Markdown から HTML を作る (comrak を使う)
+  src/editor.rs            文書のモデル (本文、カーソル、マーク、undo のまとまり、kill-line の追記)
+  src/instance.rs          二重起動の防止 (ローカルソケットまたは名前付きパイプ + JSON)
+crates/rmemo/              Slint の UI と実行ファイル
+  ui/*.slint               ウィンドウ、タブの帯、編集領域、ミニバッファ、ステータスバー、ダイアログ
+  src/*.rs                 キーの振り分け、ファイル操作、クリップボード、セッションの実行
+```
+
+- 元の memo と同じように、ロジックは `memo-core` にまとめて、画面なしの `cargo test` で確かめる。元の pytest の表形式のテストは、ほぼそのまま移せる。
+- 編集のコマンドは、元の版では GtkSourceView が担っていた。新しい版では `memo-core::editor` の文書モデルに実装する。UI はその状態を描くだけにする。
+- 使う crate (予定):
+
+  | 用途 | crate |
+  |---|---|
+  | UI | slint 1.19 |
+  | ファイルダイアログ | rfd |
+  | クリップボード | arboard |
+  | CP932 | encoding_rs |
+  | session.json | serde / serde_json |
+  | プレビュー | comrak (ブロックごとの元の行番号 sourcepos が取れる) |
+  | 二重起動の防止 | interprocess |
+  | 一時ファイル | tempfile |
+  | 本文のデータ構造 | ropey (方式 B を選んだ場合) |
+
+### 編集領域の作り方
+
+決定: 未決。S3 で試作して比べ、利用者が決める。
+
+| 案 | 利点 | 欠点 |
+|---|---|---|
+| A. Slint 標準の `TextEdit` を使い、カーソルの位置は自前で追う | 作る量が少ない。IME、選択、スクロールは Slint に任せられる | カーソル位置が取れないので、キー入力のたびに推し量る必要がありずれやすい。行番号と検索の一致箇所の強調は作れない。undo の単位を制御できない (C-w や置換を 1 回の undo でまとめられない)。表示行単位の C-n / C-p が作れない |
+| B. 本文は Rust 側 (ropey) で持ち、見えている行だけ Slint の `Text` などで描く。入力は `TextInput` を見えない形で使って受ける | 行番号、現在行、検索の強調、undo のまとめ、大きなファイル、カーソル位置の取得をすべて自分で制御できる。ロジックをほぼ `memo-core` でテストできる | 作る量が多い (編集領域だけで数千行の見込み)。IME の変換中の表示と候補窓の位置、折り返し、全角と半角の幅、マウスでの選択を自前で作る必要がある |
+| C. `TextInput` を直接使う (A と B の中間) | カーソル位置と選択を取得、設定できる。IME は Slint に任せられる | 行番号は別の列として、位置を合わせて描く必要がある。検索の強調と undo のまとめは、A と同じく制限がある。全文を一度に配置するので、大きなファイルでは重くなるおそれがある |
+
+推奨: B。理由は、元の版の要件を満たすには、行番号、現在行の強調、検索の一致の表示、undo のまとめ、C-n / C-p の表示行単位の移動が欠かせないから。A と C ではこれらの一部を満たせない。ただし IME が実際に使えるかと性能は、S3 の試作で確かめてから決める。
+
+### remote-ssh (Windows 版だけにある機能)
+
+決定: この issue には含めず、別の issue #2 で扱う (2026-12-06 利用者が決定)。
+
+理由: Python 版の remote-ssh は、`remote.py` が 979 行、自作のダイアログが 923 行、テストが約 2,600 行ある。単独でも大きな作業になる。
+
+### OS ごとの違い
+
+決定 (2026-12-06 利用者が決定): 動きの違いは「新しく作る文書の改行」だけにする。ほかの動きは両方の OS でそろえる。
+
+| 項目 | 両方の OS での動き |
+|---|---|
+| 新しく作る文書の改行 | Ubuntu は LF、Windows は CRLF (OS で違う唯一の動き)。開いたファイルは、そのファイルの改行を保つ |
+| 文字コードの判定 | 両方の OS で UTF-8 → CP932 の順に判定する。CP932 で開いたファイルは CP932 のまま保存する (Windows 版の動き) |
+| 右クリックで貼り付けるときの選択範囲 | 両方の OS で選択範囲を置き換える (Windows 版の動き) |
+| プレビューを開くブラウザ | 両方の OS で既定のブラウザ |
+| C-x などの割り当ての無い Ctrl / Alt + 文字 | 両方の OS で入力しない (Windows 版の動き。元の Ubuntu 版は GTK 任せ) |
+
+OS の環境に合わせて値だけを変えるもの (動きの違いではない):
+
+| 項目 | Ubuntu | Windows |
+|---|---|---|
+| データの場所 | `~/.rmemo` | `%APPDATA%\rmemo` |
+| ローカルの `mermaid.min.js` の場所 | `${XDG_DATA_HOME:-~/.local/share}/rmemo/` | `%LOCALAPPDATA%\rmemo\` |
+| 既定のフォント | Noto Sans Mono CJK JP | BIZ UDゴシック。無ければ MS ゴシック |
+| 二重起動の防止の通信路 | `$XDG_RUNTIME_DIR` のソケット | 名前付きパイプ |
+| クリップボードの改行 | そのまま | 書くときは CRLF にし、読むときは LF に戻す (Windows の慣習) |
+
+### 名前とライセンス
+
+決定 (2026-12-06 利用者が決定):
+
+- 実行ファイルの名前は `rmemo`。データの場所は Python 版と分ける (上の表)。`session.json` の形式は Python 版と互換にする。
+- 環境変数は Python 版と混ざらないように、`RMEMO_DIR` (データの場所)、`RMEMO_SINGLE_INSTANCE`、`RMEMO_DEBUG` にする。
+- rmemo のライセンスは MIT。Slint は Royalty-free 2.0 で使い、ヘルプメニューの About に `AboutSlint` を表示する。
+- PR は 1 つにまとめる (初版のため)。
+
+## 仕様
+
+plans-exec とサブエージェントは、この節を実装の正とする。
+
+- 仕様の正は、元の memo の次の版とする。
+  - Ubuntu 版の機能: main の `c963bcc`
+  - Windows 版の機能: windows の `15e9cff`
+- 各ステップでは、該当する元のモジュール、テスト、`README.md` を読む。そのうえで、動き、表示する文言、メッセージを同じにする。
+- 元の版との違いは、この節と「方式」の「OS ごとの違い」「名前とライセンス」に書いたものだけにする。
+- 元のリポジトリは `git clone https://github.com/cbtks/memo.git` で取得し、上の版を checkout して参照する。
+
+移す対象 (元の版の該当箇所):
+
+1. キーマップ: `memo/keymap.py`
+   - `EMACS_BINDINGS` と `WINDOWS_BINDINGS` の全件を移す。
+   - `normalize`、`add_meta`、`strip_shift`、`Keymap.feed` (C-x と ESC の待ち)、`MINIBUFFER_KEYS`、`key_for` を移す。
+   - Slint の `KeyEvent` を、元の版のキー表記 (`C-x`、`M-w`、`C-S-TAB` など) に変える層を新しく作る。
+2. 検索と置換: `memo/search.py` と `memo/isearch_ui.py`
+   - smart case で探す。正規表現は使わない。
+   - 履歴 (検索語を 1 文字ずつ戻せる)、折り返し、`last_query` (タブ間で共有する) を移す。
+   - 置換の確認キー: `y` / SPC / `n` / DEL / `!` / `q` / RET / C-g。
+   - 置換全体を 1 回の undo で戻せるようにする。
+   - 位置は文字 (コードポイント) の単位で数える。Slint に渡すときは UTF-8 のバイト位置に変える。
+3. 編集のコマンド: `memo/commands.py`
+   - 移動、マークとリージョン、kill / copy / yank、kill-line の追記、delete-char (書記素単位)、delete-backward-char、insert-tab、newline、undo / redo、select-all、scroll、beginning-of-buffer / end-of-buffer。
+   - 表示するメッセージは元の版と同じにする。
+4. ファイル: `memo/textio.py`、`memo/fileops.py` (Windows 版の CP932 対応を含み、両方の OS で使う)
+   - 開く、保存、名前を付けて保存、再読み込み (C-l / F5)、閉じる、終了時の確認。
+   - 外部での変更の検知 (DiskStamp) と、ファイルが消えたときに無名タブへ移す処理。
+   - 原子的な保存。シンボリックリンクはリンク先を書き換え、元のパーミッションを保つ。Windows では置き換えに失敗したら最大 5 回やり直す。
+5. セッション: `memo/storage.py`、`memo/app.py`
+   - データディレクトリ、`memo-YYYYMMDD-HHMMSS.txt` の名前の付け方、1 秒のデバウンスで行う自動保存。
+   - `session.json`:
+     - 形式とキーは元の版と互換にする。
+     - 壊れていたら `.bak` に退避する。
+     - 旧キーを移行する。
+     - 復元する順は、session、session に無い `memo-*.txt`、空のタブ、コマンドライン引数。
+6. タブ:
+   - [+] ボタン、各タブの ×、24 文字で省略する見出し、無名タブの見出し (本文の最初の行から作る)。
+   - 変更があれば見出しの先頭に `*` を付ける。
+   - C-TAB 系のキーで巡回する。
+   - 見出しが帯に収まらないときは、Windows 版と同じく ◀ ▶ ▼ で送る。レイアウトの計算は `tkui/tabstrip.py` を参考にする。
+   - 最後のタブを閉じたら、空のタブを作る。
+7. 画面の構成 (上から): メニューバー、タブ、編集領域、ミニバッファ、ステータスバー。
+   - 編集領域: 行番号と現在行の強調を出し、右端の折り返しを切り替えられる。拡大と縮小の範囲は 11pt を基準に -5 から +20。
+   - ステータスバー: メッセージ、`行 N, 列 M`、改行コード (`LF` / `CRLF`)、文字コード (`UTF-8` / `Shift_JIS`)。
+8. メニュー:
+   - ファイル、編集、表示、ヘルプ。項目は元の版の `window.py` にあるメニューと同じにする。
+   - 各項目にはキーを併記する。キーは今のキーアサインから引く。
+   - メニューのアクセラレータとしてキーを登録しない。キーの処理はキーマップだけで行う。
+9. マウス:
+   - 左ボタンで選択を終えたら、選択範囲をクリップボードにコピーする。
+   - 右クリックで、クリップボードの文字列を貼り付ける。選択範囲があれば置き換える (両方の OS で同じ)。
+10. 外観: システムに合わせる / ライト / ダーク。システムの設定が変わったら追従する。配色は Windows 版の `tkui/theme.py` の LIGHT / DARK を元にする。
+11. フォント: ファミリーを選ぶダイアログ (自前で作り、導入済みのフォントを一覧にする)。選んだフォントがなければ等幅フォントで代用し、保存してある名前は書き換えない。
+12. プレビュー (M-p): `memo/preview.py` をすべて移す。
+    - HTML タグの扱いは text / safe / raw の 3 つ。
+    - safe では、CSP と nonce を付け、本文の `<meta` を無効にする。
+    - Mermaid: ローカルの `mermaid.min.js` を優先し、なければ CDN から SRI 付きで読む。
+    - 行番号を付ける規則も移す。
+    - 一時ディレクトリに HTML を書き、ブラウザで開く。
+13. ヘルプ: キー操作の一覧を表示する。今のキーアサインの表から作る。
+14. 二重起動の防止:
+    - 2 つ目の起動では、引数のファイルを先に起動しているウィンドウで開き、そのウィンドウを前面に出す。
+    - 通信の経路は、Ubuntu では `$XDG_RUNTIME_DIR` のソケット、Windows では名前付きパイプ。
+    - JSON で通信し、authkey で認証する。
+    - `RMEMO_SINGLE_INSTANCE=0` で無効にできる。
+15. About: ヘルプメニューに About を追加し、`AboutSlint` を表示する (Slint の Royalty-free ライセンスの条件)。
+16. 導入:
+    - Ubuntu: `make install` で `$(PREFIX)/bin/rmemo` と `.desktop` を置く。
+    - Windows: `cargo build --release` で作った exe を使う。手順は README に書く。
+
+## スコープ
+
+### 対象
+
+- 「仕様」の 1〜16 を Ubuntu と Windows 11 の両方で動かす。
+- `memo-core` の単体テスト。元の pytest のうち、GUI を使わないテストを移す。
+- UI の最小限の結合テスト (Slint の testing backend を使う)。
+- GitHub Actions の CI (ubuntu-latest と windows-latest で、fmt、clippy、test、build を行う)。
+- `README.md`、`CLAUDE.md`、`LICENSE`。
+
+### 非スコープ
+
+- remote-ssh と、それに付随する自作のファイルダイアログ (リモートのタブ)。理由: 規模が大きいので別の issue #2 で扱う (起票済み)。
+- Windows 用のインストーラと exe の署名。理由: 元の版も配布していない。署名には費用がかかる。
+- Python 版からの移行ツール。理由: `session.json` の形式を互換にするので不要。
+- 元の版の Tk や GTK に固有の回避策 (GC ガード、フォントサイズの 1:2 合わせ、タイトルバーのダーク化、DPI の宣言など)。理由: Slint では不要になるはず。同じ症状が出たら、そのとき対処する。
+- シンタックスハイライト。理由: 元の版にも無い。
+
+## ステップ
+
+### S1. 準備  [x] 完了
+- 担当: メイン
+- 依存: なし
+- 作業:
+  - `git switch main && git pull --ff-only` を実行し、`git switch -c feature/issue1-rust-port` で作業ブランチを作る。
+  - `docs/issue/1/PLANS.md` をコミットする。メッセージは `issue #1 の対応計画を追加 (#1)`。
+- 完了条件: `git status` がクリーンで、`feature/issue1-rust-port` ブランチ上にいる。
+
+### S2. 開発環境の整備  [ ] 未着手
+- 担当: メイン
+- 依存: S1
+- 作業:
+  - 利用者に `! sudo apt install pkg-config libfontconfig1-dev` を実行してもらう。
+  - セッションのスクラッチパッドの一時ディレクトリに Slint の hello world を作る。`cargo run` でウィンドウが出ることを利用者に見てもらう。
+    - 出なかった場合は、不足している開発用パッケージを調べて追加を頼む (候補: `libxkbcommon-dev`、`libwayland-dev`)。
+- ⏸ 利用者確認: apt での導入と、ウィンドウが出たことの確認。
+- 完了条件: Slint のウィンドウが Wayland 上で表示される。
+
+### S3. 編集領域の方式を試作して比べる  [ ] 未着手
+- 担当: general-purpose (試作)、メイン (比較結果の提示)
+- 依存: S2
+- 対象: `prototypes/editor-a/`、`prototypes/editor-b/` (比べ終えたら削除する。コミットはしない)
+- 作業:
+  - 案 A と案 B を、それぞれ最小限で作る。案 C は、A の結果を見て必要なら作る。
+  - 次の点を確かめて、表にまとめる。
+    1. C-x C-s の 2 打鍵のキー、C-SPC、M-w、C-g を、編集領域に届く前に受け取れるか
+    2. カーソル位置 (行と桁) を常に正しく得られるか
+    3. 範囲を選択して強調できるか (検索の一致を表示するため)
+    4. 複数の編集を 1 回の undo にまとめられるか
+    5. 日本語の IME: fcitx5 で変換中の文字が表示されるか、候補窓が正しい位置に出るか (Wayland と X11 の両方。X11 は `WINIT_UNIX_BACKEND=x11` か Xwayland で試す)
+    6. 1 MB と 10 MB のファイル (10 万行程度) を開く時間、スクロールとキー入力の反応
+    7. 行番号と、右端での折り返しを両立できるか
+  - 確かめる項目のうち、IME は利用者に試してもらう。
+- ⏸ 利用者確認: 比較の表を示し、編集領域の方式を決めてもらう (未決事項 1)。
+- 完了条件: 比較の結果と決定を「方式」と「進捗ログ」に記録してある。試作のディレクトリを削除してある。
+
+### S4. ワークスペースの雛形と CI  [ ] 未着手
+- 担当: general-purpose
+- 依存: S3
+- 対象: `Cargo.toml`、`crates/memo-core/`、`crates/rmemo/`、`Makefile`、`.github/workflows/ci.yml`、`rust-toolchain.toml` (任意)
+- 作業:
+  - 「方式」の構成どおりに、空のワークスペースを作る。`rmemo` は、空のウィンドウが出るだけの状態にする。
+  - Makefile に `run`、`test`、`lint` (fmt --check と clippy)、`install`、`uninstall` を作る。
+  - CI を作る。
+    - ubuntu-latest: fontconfig の開発用パッケージなどを apt で入れ、`cargo fmt --check`、`clippy -D warnings`、`cargo test --workspace`、`cargo build --release` を実行する。
+    - windows-latest: 同じことを実行する。
+  - `.gitignore` に `prototypes/` を加える。
+- 完了条件: ローカルで `make lint` と `make test` が通る。`make run` で空のウィンドウが出る。
+
+### S5. memo-core: textio と osdep  [ ] 未着手
+- 担当: general-purpose
+- 依存: S4
+- 対象: `crates/memo-core/src/{textio,osdep}.rs`
+- 作業:
+  - 元の windows ブランチの `memo/textio.py` と `memo/osdep.py` を移す。対象: `decode_bytes`、`encode_document`、`read_text`、`write_text`、`atomic_write_bytes`、`DiskStamp`、`disk_state`、`data_dir`、`local_data_dir`、`runtime_dir`、`default_font`、`default_newline`、`open_url`。
+  - 元の版のテスト `tests/test_textio.py` と `tests/test_osdep.py` の全ケースを、Rust のテストに移す。
+  - パーミッションと所有者のテストは `#[cfg(unix)]` にする。
+- 完了条件: `cargo test -p memo-core textio osdep` が PASS する。移したケースの数を進捗ログに記録する。
+
+### S6. memo-core: storage と theme  [ ] 未着手
+- 担当: general-purpose
+- 依存: S5
+- 対象: `crates/memo-core/src/{storage,theme}.rs`
+- 作業:
+  - `memo/storage.py` と `memo/theme.py` を移す。対象は次のとおり。
+    - `session.json` の読み書きと妥当性の確認、`.bak` への退避、旧キーの移行
+    - 無名メモの名前の付け方と、名前が衝突したときの処理
+    - `list_untitled`
+    - `resolve_font`
+    - `normalize_*`
+  - 配色の表 (ライトとダーク) を定数として定義する。
+  - `tests/test_storage.py` と `tests/test_theme.py` のケースを移す。
+  - Python 版が書いた `session.json` を読めることを、テストで確かめる。
+- 完了条件: `cargo test -p memo-core storage theme` が PASS する。
+
+### S7. memo-core: keymap  [ ] 未着手
+- 担当: general-purpose
+- 依存: S4
+- 対象: `crates/memo-core/src/keymap.rs`
+- 作業:
+  - `memo/keymap.py` をすべて移す。
+  - `normalize` の入力は、GTK の keysym ではなく、OS に依存しない構造体 (キーの名前または文字と、修飾キー) にする。Slint の `KeyEvent` からその構造体を作る処理は S11 で作る。
+  - `tests/test_keymap.py` の表形式のテストを移す。
+- 完了条件: `cargo test -p memo-core keymap` が PASS する。
+
+### S8. memo-core: search  [ ] 未着手
+- 担当: general-purpose
+- 依存: S4
+- 対象: `crates/memo-core/src/search.rs`
+- 作業:
+  - `memo/search.py` (`smart_case_find`、`ISearch`、`QueryReplace`) を移す。
+  - 位置は文字単位にする。小文字にすると長さが変わる文字 (İ など) も、元の版と同じ結果になるようにする。
+  - `tests/test_search.py` を移す。
+- 完了条件: `cargo test -p memo-core search` が PASS する。
+
+### S9. memo-core: 文書モデルと編集のコマンド  [ ] 未着手
+- 担当: general-purpose
+- 依存: S5、S7、S8
+- 対象: `crates/memo-core/src/editor.rs` (必要に応じて分ける)
+- 作業:
+  - 次のものを持つ文書モデルを作る。
+    - 本文 (S3 で決めた方式に合わせる)
+    - カーソル、マーク、`mark_active`、選択
+    - undo / redo の履歴とまとまり (`begin_user_action` に当たるもの)
+    - `modified`、`path` / `untitled_path`、改行コード、BOM、文字コード
+    - kill-line の追記の状態
+  - `memo/commands.py` のうち、表示上の行に依存しないコマンドを、このモデルの上に実装する。表示行単位の移動、scroll、IME は S11 で UI 側と合わせて作る。
+  - 見出しの作り方 (`display_title`) を実装する。
+  - 自動保存のデバウンスの判定は、時刻を引数で受け取る純粋な関数にする。
+  - 元の版の `tests/test_commands.py` から、GUI に依存しない動き (kill-line の追記、delete-char の書記素単位、insert-tab、select-all、Windows のキーアサインでの違いなど) をテストとして書き起こす。
+- 完了条件: `cargo test -p memo-core editor` が PASS する。
+
+### S10. memo-core: preview と instance  [ ] 未着手
+- 担当: general-purpose
+- 依存: S5
+- 対象: `crates/memo-core/src/{preview,instance}.rs`
+- 作業:
+  - preview:
+    - comrak を使い、`memo/preview.py` の出力と同じ構造の HTML を作る (CommonMark + table + strikethrough、mode が 3 つ、CSP と nonce、`<meta` の無効化、Mermaid、行番号)。
+    - `tests/test_preview.py` を移す。markdown-it と comrak で出力の細部が違う場合は、意味が同じ範囲で期待値を直す。直した箇所は一覧にして進捗ログに残す。
+  - instance:
+    - windows ブランチの `tkui/instance.py` の仕組み (JSON の形式、上限、authkey、negotiate) を、interprocess で実装する。
+    - `tests/test_instance.py` に当たるテスト (2 つのプロセスで、受け渡しと認証の失敗を確かめる) を書く。
+- 完了条件: `cargo test -p memo-core preview instance` が PASS する。
+
+### S11. UI: ウィンドウと編集領域とキーの振り分け  [ ] 未着手
+- 担当: general-purpose
+- 依存: S6、S9
+- 対象: `crates/rmemo/ui/*.slint`、`crates/rmemo/src/*.rs`
+- 作業:
+  - 画面を作る。上から、メニューバー、タブの帯 ([+]、×、◀ ▶ ▼)、編集領域 (S3 で決めた方式)、ミニバッファ、ステータスバー。
+  - キーを振り分ける。
+    - Slint のキーを、`memo-core::keymap` の表記に変えて引く。
+    - 待ち状態 (C-x-、ESC-) を表示する。未定義のキーにはメッセージを出す。
+    - IME で変換中は、キーをそのまま通す。
+  - 編集領域で次のものを動くようにする。
+    - 表示行単位の移動、scroll
+    - 行番号、現在行の強調
+    - 右端での折り返し
+    - 拡大と縮小
+  - クリップボード (arboard) を組み込む。
+    - Windows では改行を CRLF に変える。
+    - Wayland では、arboard のインスタンスをアプリが終わるまで持ち続ける。
+  - マウス: 選択を終えたらコピーし、右クリックで貼り付ける。左クリックでリージョンを解除する。
+  - 外観を、システムに合わせる / ライト / ダークで切り替えられるようにする。
+- 完了条件: `cargo build` が警告なしで通る。主なキーの操作を `i-slint-backend-testing` で確かめるテストを数件書き、PASS する。
+
+### S12. UI: ファイル操作、セッション、二重起動の防止  [ ] 未着手
+- 担当: general-purpose
+- 依存: S10、S11
+- 対象: `crates/rmemo/src/{fileops,session,app}.rs`
+- 作業:
+  - 次の操作を、元の版の `fileops.py` と同じ確認の流れと文言で作る。
+    - 開く、保存、名前を付けて保存 (rfd を使う)
+    - 再読み込み
+    - 閉じる
+    - 終了 (`on_close_requested` と C-x C-c)
+  - 確認のダイアログは自前の Slint ダイアログで作り、テストのときは差し替えられるようにする (元の版の `Dialogs` に当たる)。
+  - 自動保存、session の保存と復元、コマンドライン引数、二重起動の防止を組み込む。
+  - 元の版の `tests/test_files.py` の主なケースを結合テストにする。例: `session_restore`、`orphan_restored`、`restore_dedupes`、reload 系、`save_changed_overwrite`、`quit_missing`、`close_untitled` 系。
+- 完了条件: `cargo test --workspace` が PASS する。
+
+### S13. UI: インクリメンタルサーチと置換  [ ] 未着手
+- 担当: general-purpose
+- 依存: S11
+- 対象: `crates/rmemo/src/isearch_ui.rs`、ミニバッファの `.slint`
+- 作業:
+  - `memo/isearch_ui.py` の動きを移す。対象: プロンプト (`I-search:`、Failing、Wrapped)、一致箇所の強調とスクロール、`MINIBUFFER_KEYS`、IME で入力した文字、他のコマンドのキーを押したら検索を終える処理、置換の 3 段階の入力。
+  - `tests/test_search_ui.py` の主なケースを結合テストにする。
+- 完了条件: `cargo test --workspace` が PASS する。
+
+### S14. UI: メニュー、ヘルプ、フォント、プレビュー、About  [ ] 未着手
+- 担当: general-purpose
+- 依存: S11、S10
+- 対象: `crates/rmemo/ui/menu.slint` など
+- 作業:
+  - メニューの項目と、キーの併記を作る。キーアサインを切り替えたら作り直す。
+  - ヘルプのウィンドウを作る。
+  - フォントを選ぶダイアログを作る。フォントの一覧は fontique か fontdb から取る。
+  - プレビューを作る。一時ディレクトリに HTML を書いてブラウザで開き、終了時に片付ける。
+  - About を作る。`AboutSlint` を表示する。
+- 完了条件: `cargo test --workspace` が PASS する。メニューのすべての項目から、対応するコマンドを実行できる (結合テストで確かめる)。
+
+### S15. OS ごとの仕上げ  [ ] 未着手
+- 担当: general-purpose
+- 依存: S12、S13、S14
+- 対象: `Makefile`、`data/io.github.cbtks.Rmemo.desktop`、Windows 向けの設定 (`#![windows_subsystem = "windows"]`、エラーログ)
+- 作業:
+  - Ubuntu:
+    - `make install` / `make uninstall` で `$(PREFIX)/bin/rmemo` と `.desktop` を導入、削除する。
+    - `PREFIX=/tmp/xxx` で試す。
+  - Windows:
+    - コンソールを出さない設定にする。
+    - パニックとエラーを `%APPDATA%\rmemo\error.log` に記録する。上限を超えたら切り詰める。
+    - 名前付きパイプでの二重起動の防止と、ウィンドウを前面に出す処理を作る。
+  - CI の windows-latest で全件 PASS させる。
+- 完了条件: `make install PREFIX=/tmp/rmemo-test` と `make uninstall PREFIX=/tmp/rmemo-test` が成功する。CI がどちらの OS でも成功する (push するのは S22 なので、それまでは `act` で試すか、S22 の後に確かめる)。
+
+### S16. テスト全件と静的確認  [ ] 未着手
+- 担当: メイン
+- 依存: S15
+- 作業: `make lint` と `make test` を実行する。
+- 完了条件: どちらも成功する。失敗があれば原因を特定し、該当するステップに戻る。テストの件数を進捗ログに記録する。
+
+### S17. 性能の確認  [ ] 未着手
+- 担当: general-purpose
+- 依存: S16
+- 作業: リリースビルドで、1 MB と 10 MB のファイルを開く時間と、キー入力の反応を測る。S3 で測った値と比べて大きく悪くなっていないことを確かめる。
+- 完了条件: 測った値を進捗ログに記録した。
+
+### S18. レビュー  [ ] 未着手
+- 担当: メイン (`/code-review`)
+- 依存: S17
+- 作業: `main` との差分をレビューする。指摘ごとに、修正するか、採らない理由を記録する。
+- 完了条件: 未対応の指摘が無い。修正した場合は S16 をもう一度実行し、全件 PASS する。
+
+### S19. Ubuntu での手動の受け入れ確認  [ ] 未着手
+- 担当: メイン (手順の提示)、利用者 (確認)
+- 依存: S18
+- 作業: `RMEMO_DIR=/tmp/rmemo-try make run` で、次の確認項目を利用者に試してもらう。
+  - キー操作の一覧のすべて (両方のキーアサイン)
+  - 日本語の IME
+  - マウス
+  - タブがあふれたとき
+  - 終了と再起動での復元
+  - 外部での変更の検知
+  - CP932 のファイル
+  - プレビュー (Mermaid を含む)
+  - 外観の切り替え
+  - 二重起動
+- ⏸ 利用者確認: 確認の結果。不具合があれば修正のステップを追加する。
+- 完了条件: 利用者が承認した。
+
+### S20. Windows 11 での手動の受け入れ確認  [ ] 未着手
+- 担当: 利用者 (確認)、メイン (手順の提示)
+- 依存: S19
+- 作業:
+  - Windows 11 で、ブランチを clone して `cargo build --release` するための手順を示す。
+  - S19 と同じ確認項目に、Windows に固有の項目を加えて確かめてもらう。固有の項目は、`%APPDATA%\rmemo`、新しい文書の CRLF、BIZ UDゴシック、クリップボード (他のアプリとの CRLF のやり取り)、名前付きパイプでの二重起動の防止、ダークのタイトルバー。
+- ⏸ 利用者確認: 確認の結果。
+- 完了条件: 利用者が承認した。
+
+### S21. ドキュメント  [ ] 未着手
+- 担当: general-purpose
+- 依存: S20
+- 対象: `README.md`、`CLAUDE.md`、`LICENSE`
+- 作業:
+  - `README.md`: 元の memo の README の構成に合わせて、Ubuntu と Windows の導入方法、キー操作、ファイルの扱い、セッション、制限事項を書く。Slint のライセンス表記も入れる。
+  - `CLAUDE.md`: 「プロジェクトの流儀」の内容と、crate の構成を書く。
+  - `LICENSE`: MIT ライセンス (著作権者は cbtks)。
+- 完了条件: 書いた内容が実装と一致している。キー操作の一覧が `keymap` の表と一致していることを確かめた。
+
+### S22. PR の作成  [ ] 未着手
+- 担当: メイン
+- 依存: S21
+- 作業:
+  - コミットを整理する。書式は「プロジェクトの流儀」に従う。
+  - push して PR を作る。本文の構成は「プロジェクトの流儀」に従い、`Closes #1` を入れる。
+  - CI が両方の OS で成功したことを確かめる。
+- ⏸ 利用者確認: push と PR の作成の前に、コミットの一覧と PR の本文案を見せて承認を得る。
+- 完了条件: PR の URL と、CI の結果を記録した。
+
+### S23. 後始末  [ ] 未着手
+- 担当: メイン
+- 依存: S22
+- 作業: 非スコープの項目 (remote-ssh は #2 で起票済み) と、作業中に見つけた別件について、issue にするかを利用者に確認する。承認されたものを起票する。
+- ⏸ 利用者確認: 起票する項目。
+- 完了条件: 起票した issue の番号を記録した。
+
+## リスクと未決事項
+
+### 未決事項
+
+1. 編集領域の作り方 (A / B / C)。S3 で試作してから利用者が決める。推奨は B。
+
+決定済み (2026-12-06):
+
+- remote-ssh は別の issue #2 で扱う。
+- OS で違う動きは、新しく作る文書の改行だけにする (「方式」の「OS ごとの違い」)。
+- ライセンスは MIT。Slint は Royalty-free で使い、About に `AboutSlint` を表示する。
+- 実行ファイルの名前は `rmemo`。データの場所は `~/.rmemo` と `%APPDATA%\rmemo`。
+- PR は 1 つにまとめる。
+
+### リスク
+
+- 方式 B を選んだ場合、編集領域を自前で作る量が大きく、全体の作業量の半分程度を占める見込み。IME の変換中の表示と候補窓の位置は、特に不確実。
+- Slint の日本語 IME は、Wayland、X11、Windows のどれでも、実際に使えるかを確かめていない。S3 で確かめる。使えない場合は、Slint へ報告するか、回避策を考える必要がある。
+- プレビュー: markdown-it と comrak では出力の細部が違う。行番号の規則のように markdown-it の構文木に依存した部分は、完全には同じにならないおそれがある。
+- Windows の実機は利用者にしか無い。CI では UI の動きの多く (IME、クリップボード、前面に出す処理) を確かめられない。
+- Wayland では、arboard のクリップボードはアプリが終わると内容が消える。元の Tk 版でも同じ問題 (M-07) があった。
+- Slint はバージョン 1.x で、まだ変化が速い。`Cargo.toml` でバージョンを固定し、`i-slint-backend-testing` は `=` で slint と同じバージョンにそろえる。
+
+## 進捗ログ
+
+<!-- plans-exec が追記する。YYYY-MM-DD S<番号>: <結果・判明したこと> -->
+
+- 2026-12-06 S1: `feature/issue1-rust-port` を作成し、PLANS.md をコミットした。
+
+## 改訂履歴
+
+- 2026-12-06 初版
+- 2026-12-06 利用者のレビューを反映した。
+  - remote-ssh を別の issue #2 として起票し、非スコープにした。
+  - OS で違う動きを、新しく作る文書の改行だけにした。CP932 の判定、右クリックで選択範囲を置き換える動き、既定のブラウザ、割り当ての無い Ctrl / Alt + 文字の扱いは、両方の OS でそろえる。
+  - 既定のフォントとデータの場所は、OS ごとの既定のままにする。
+  - ライセンスを MIT と Slint の Royalty-free に決めた。
+  - 名前を `rmemo`、データの場所を `~/.rmemo` と `%APPDATA%\rmemo`、環境変数を `RMEMO_*` に決めた。
+  - PR を 1 つにまとめることにした。
+  - S2 から方針の確認を外した。
+  - 状態を「承認済み」にした。
