@@ -27,6 +27,8 @@ mod tests_files;
 #[cfg(test)]
 mod tests_menu;
 #[cfg(test)]
+mod tests_perf;
+#[cfg(test)]
 mod tests_search;
 
 use std::path::PathBuf;
