@@ -3976,6 +3976,7 @@ version = "0.1.0"
 dependencies = [
  "arboard",
  "chrono",
+ "fontique",
  "i-slint-backend-testing",
  "memo-core",
  "rfd",

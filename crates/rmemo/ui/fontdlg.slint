@@ -1,0 +1,158 @@
+import { Pal } from "globals.slint";
+import { ListView } from "std-widgets.slint";
+
+// フォントを選ぶダイアログ (ウィンドウ全体を覆う膜の上に箱を置く)。一覧の絞り込み、見本、OK / キャンセル。
+// キー (上下、Return、ESC) は MainWindow が受けて、move / ok / cancel を呼ぶ。
+export component FontDialog inherits Rectangle {
+    // 絞り込んだ後の、ファミリー名の一覧
+    in property <[string]> items;
+    // 選んでいる行 (無ければ -1)
+    in property <int> selected: -1;
+    in-out property <string> filter;
+    // 見本に使うファミリー (選んでいなければ空)
+    in property <string> sample-family;
+    callback pick(int);
+    callback filter-edited();
+    callback ok();
+    callback cancel();
+
+    public function focus-filter() {
+        filter-input.focus();
+    }
+    // 選んでいる行が見えるようにスクロールする
+    public function reveal() {
+        if (root.selected >= 0) {
+            if (root.selected * 24px < -list.content-y) {
+                list.content-y = -root.selected * 24px;
+            } else if ((root.selected + 1) * 24px > -list.content-y + list.visible-height) {
+                list.content-y = -((root.selected + 1) * 24px - list.visible-height);
+            }
+        }
+    }
+
+    background: #00000050;
+
+    TouchArea { }
+
+    Rectangle {
+        width: min(440px, root.width - 32px);
+        height: min(480px, root.height - 16px);
+        x: (root.width - self.width) / 2;
+        y: max(8px, (root.height - self.height) / 4);
+        background: Pal.bar-bg;
+        border-width: 1px;
+        border-color: Pal.border;
+        border-radius: 4px;
+
+        VerticalLayout {
+            padding: 12px;
+            spacing: 8px;
+
+            Text {
+                text: "フォントを選択";
+                color: Pal.bar-fg;
+                font-weight: 700;
+            }
+
+            Rectangle {
+                height: 26px;
+                background: Pal.entry-bg;
+                border-width: 1px;
+                border-color: Pal.border;
+
+                filter-input := TextInput {
+                    x: 4px;
+                    width: parent.width - 8px;
+                    text <=> root.filter;
+                    color: Pal.fg;
+                    single-line: true;
+                    wrap: no-wrap;
+                    vertical-alignment: center;
+                    edited => {
+                        root.filter-edited();
+                    }
+                }
+            }
+
+            Rectangle {
+                vertical-stretch: 1;
+                background: Pal.entry-bg;
+                border-width: 1px;
+                border-color: Pal.border;
+
+                list := ListView {
+                    for name[i] in root.items: Rectangle {
+                        height: 24px;
+                        background: i == root.selected ? Pal.sel-bg : (row-ta.has-hover ? Pal.close-hot-bg : transparent);
+
+                        Text {
+                            x: 8px;
+                            width: parent.width - 16px;
+                            text: name;
+                            color: Pal.fg;
+                            overflow: elide;
+                            wrap: no-wrap;
+                            vertical-alignment: center;
+                        }
+
+                        row-ta := TouchArea {
+                            clicked => {
+                                root.pick(i);
+                            }
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                height: 40px;
+                background: Pal.bg;
+                border-width: 1px;
+                border-color: Pal.border;
+                clip: true;
+
+                Text {
+                    x: 8px;
+                    width: parent.width - 16px;
+                    text: "あいう ABC abc 123";
+                    font-family: root.sample-family;
+                    font-size: 16px;
+                    color: Pal.fg;
+                    wrap: no-wrap;
+                    vertical-alignment: center;
+                }
+            }
+
+            HorizontalLayout {
+                alignment: end;
+                spacing: 8px;
+
+                for label[i] in ["キャンセル", "OK"]: Rectangle {
+                    min-width: 80px;
+                    height: 28px;
+                    background: i == 1 ? Pal.sel-bg : Pal.tab-bg;
+                    border-width: 1px;
+                    border-color: Pal.border;
+                    border-radius: 3px;
+
+                    Text {
+                        text: label;
+                        color: Pal.fg;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    TouchArea {
+                        clicked => {
+                            if (i == 1) {
+                                root.ok();
+                            } else {
+                                root.cancel();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

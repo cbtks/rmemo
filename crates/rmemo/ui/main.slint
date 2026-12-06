@@ -1,10 +1,12 @@
 import { Palette } from "std-widgets.slint";
-import { RowData, TabItem, Pal } from "globals.slint";
+import { RowData, TabItem, Pal, MenuRow } from "globals.slint";
 import { EditorView } from "editorview.slint";
 import { TabBar } from "tabbar.slint";
 import { ModalDialog } from "dialog.slint";
+import { FontDialog } from "fontdlg.slint";
+import { HelpWindow, AboutWindow, SystemProbe } from "subwindows.slint";
 
-export { RowData, TabItem, Pal }
+export { RowData, TabItem, Pal, MenuRow, HelpWindow, AboutWindow, SystemProbe }
 
 // 上から、メニューバー、タブの帯、編集領域、ミニバッファ、ステータスバー。
 export component MainWindow inherits Window {
@@ -56,6 +58,7 @@ export component MainWindow inherits Window {
     in property <bool> tabs-overflow <=> tab-bar.overflow;
     in property <bool> tabs-can-left <=> tab-bar.can-left;
     in property <bool> tabs-can-right <=> tab-bar.can-right;
+    in property <string> new-tab-tip <=> tab-bar.new-tab-tip;
     out property <length> tab-bar-w <=> tab-bar.bar-w;
     in property <string> tab-measure-text <=> tab-bar.measure-text;
     out property <length> tab-m-w <=> tab-bar.m-w;
@@ -117,130 +120,148 @@ export component MainWindow inherits Window {
     }
 
     // ---- 外観 ----
-    // システムの外観がダークか。Rust が「システムに合わせる」のときに見る。
-    out property <bool> system-dark: Palette.color-scheme == ColorScheme.dark;
-    callback system-dark-changed();
+    // システムの外観がダークか (Rust が `SystemProbe` から読んで入れる)。
+    in property <bool> system-dark: false;
+    // 外観の選択 (0: システムに合わせる、1: ライト、2: ダーク)。メニューバーなどの
+    // Slint の部品の色は Palette.color-scheme で決まるので、ここで合わせる。
+    in property <int> appearance: 0;
+    function apply-scheme() {
+        Palette.color-scheme = root.appearance == 1 ? ColorScheme.light : (root.appearance == 2 ? ColorScheme.dark : (root.system-dark ? ColorScheme.dark : ColorScheme.light));
+    }
+    changed appearance => {
+        root.apply-scheme();
+    }
     changed system-dark => {
-        root.system-dark-changed();
+        root.apply-scheme();
+    }
+    init => {
+        root.apply-scheme();
     }
 
     // メニューなどの、キー以外の操作で実行するコマンド (キーマップのコマンド名)
     callback command(string);
-    // 外観の選択 (0: システムに合わせる、1: ライト、2: ダーク)
-    callback set-appearance(int);
+
+    // ---- メニュー ----
+    // 項目の一覧は Rust が作る (キーアサインを切り替えるとキーの併記が変わる)。
+    // メニューごとの項目。入れ子の Menu の中や、並びの途中に入る項目は別の一覧にしてある
+    // (表示は view → 外観の子 → preview → HTML タグの子 → lineno の順)。
+    in property <[MenuRow]> menu-file;
+    in property <[MenuRow]> menu-edit;
+    in property <[MenuRow]> menu-scheme;
+    in property <[MenuRow]> menu-view;
+    in property <[MenuRow]> menu-appearance;
+    in property <[MenuRow]> menu-preview;
+    in property <[MenuRow]> menu-html;
+    in property <[MenuRow]> menu-lineno;
+    in property <[MenuRow]> menu-help;
+    // 項目を選んだとき (id は Rust 側の MenuRow.id)
+    callback menu-activated(string);
+
+    // ---- フォントのダイアログ ----
+    in property <bool> font-dlg-visible;
+    in property <[string]> font-items;
+    in property <int> font-sel: -1;
+    in-out property <string> font-filter;
+    in property <string> font-sample;
+    callback font-pick(int);
+    callback font-filter-edited();
+    callback font-move(int);
+    callback font-ok();
+    callback font-cancel();
+    public function font-focus() {
+        font-dlg.focus-filter();
+    }
+    public function font-reveal() {
+        font-dlg.reveal();
+    }
 
     public function focus-editor() {
         view.focus-input();
     }
 
-    // TODO(S14): メニューの項目を元の版の window.py と同じにし、キーを併記する。
-    // いまは、すぐに動く項目だけを置いてある。
     MenuBar {
         Menu {
             title: "ファイル";
-            MenuItem {
-                title: "新しいタブ";
+            for r in root.menu-file: MenuItem {
+                title: r.title;
                 activated => {
-                    root.command("new-tab");
-                }
-            }
-
-            MenuItem {
-                title: "タブを閉じる";
-                activated => {
-                    root.command("close-tab");
-                }
-            }
-
-            MenuItem {
-                title: "終了";
-                activated => {
-                    root.command("quit");
+                    root.menu-activated(r.id);
                 }
             }
         }
 
         Menu {
             title: "編集";
-            MenuItem {
-                title: "元に戻す";
+            for r in root.menu-edit: MenuItem {
+                title: r.title;
                 activated => {
-                    root.command("undo");
+                    root.menu-activated(r.id);
                 }
             }
 
-            MenuItem {
-                title: "やり直し";
-                activated => {
-                    root.command("redo");
-                }
-            }
-
-            MenuItem {
-                title: "すべて選択";
-                activated => {
-                    root.command("select-all");
+            Menu {
+                title: "キーアサイン";
+                for r in root.menu-scheme: MenuItem {
+                    title: r.title;
+                    activated => {
+                        root.menu-activated(r.id);
+                    }
                 }
             }
         }
 
         Menu {
             title: "表示";
-            MenuItem {
-                title: "拡大";
+            for r in root.menu-view: MenuItem {
+                title: r.title;
                 activated => {
-                    root.command("zoom-in");
-                }
-            }
-
-            MenuItem {
-                title: "縮小";
-                activated => {
-                    root.command("zoom-out");
-                }
-            }
-
-            MenuItem {
-                title: "標準の大きさ";
-                activated => {
-                    root.command("zoom-reset");
-                }
-            }
-
-            MenuItem {
-                title: "右端で折り返す";
-                activated => {
-                    root.command("toggle-wrap");
+                    root.menu-activated(r.id);
                 }
             }
 
             Menu {
                 title: "外観";
-                MenuItem {
-                    title: "システムに合わせる";
+                for r in root.menu-appearance: MenuItem {
+                    title: r.title;
                     activated => {
-                        root.set-appearance(0);
+                        root.menu-activated(r.id);
                     }
                 }
+            }
 
-                MenuItem {
-                    title: "ライト";
+            for r in root.menu-preview: MenuItem {
+                title: r.title;
+                activated => {
+                    root.menu-activated(r.id);
+                }
+            }
+
+            Menu {
+                title: "プレビューの HTML タグ";
+                for r in root.menu-html: MenuItem {
+                    title: r.title;
                     activated => {
-                        root.set-appearance(1);
+                        root.menu-activated(r.id);
                     }
                 }
+            }
 
-                MenuItem {
-                    title: "ダーク";
-                    activated => {
-                        root.set-appearance(2);
-                    }
+            for r in root.menu-lineno: MenuItem {
+                title: r.title;
+                activated => {
+                    root.menu-activated(r.id);
                 }
             }
         }
 
         Menu {
             title: "ヘルプ";
+            for r in root.menu-help: MenuItem {
+                title: r.title;
+                activated => {
+                    root.menu-activated(r.id);
+                }
+            }
         }
     }
 
@@ -253,6 +274,23 @@ export component MainWindow inherits Window {
             if (root.dlg-visible) {
                 root.dlg-key(event.text, event.modifiers.control, event.modifiers.shift);
                 return accept;
+            }
+            // フォントのダイアログ: ESC、Return、上下だけ受けて、あとは絞り込みの入力欄に任せる
+            if (root.font-dlg-visible) {
+                if (event.text == Key.Escape || (event.modifiers.control && event.text == "g")) {
+                    root.font-cancel();
+                    return accept;
+                } else if (event.text == Key.Return) {
+                    root.font-ok();
+                    return accept;
+                } else if (event.text == Key.UpArrow) {
+                    root.font-move(-1);
+                    return accept;
+                } else if (event.text == Key.DownArrow) {
+                    root.font-move(1);
+                    return accept;
+                }
+                return reject;
             }
             if (root.key(event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift, event.modifiers.meta)) {
                 return accept;
@@ -345,6 +383,28 @@ export component MainWindow inherits Window {
                             vertical-alignment: center;
                         }
                     }
+                }
+            }
+
+            font-dlg := FontDialog {
+                visible: root.font-dlg-visible;
+                width: parent.width;
+                height: parent.height;
+                items: root.font-items;
+                selected: root.font-sel;
+                filter <=> root.font-filter;
+                sample-family: root.font-sample;
+                pick(i) => {
+                    root.font-pick(i);
+                }
+                filter-edited => {
+                    root.font-filter-edited();
+                }
+                ok => {
+                    root.font-ok();
+                }
+                cancel => {
+                    root.font-cancel();
                 }
             }
 

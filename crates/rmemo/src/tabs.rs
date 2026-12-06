@@ -11,8 +11,8 @@ use crate::{MainWindow, TabItem};
 const TAB_EXTRA: f32 = 10.0 + 26.0 + 4.0;
 /// 見出しの最小の幅。
 const TAB_MIN: f32 = 60.0;
-/// [+] と ◀ ▶ ▼ のボタンの幅。
-const BUTTON_W: f32 = 26.0;
+/// [+] と ◀ ▶ ▼ のボタンの幅 (見かけは 18x18px、押せる幅は 22px)。
+const BUTTON_W: f32 = 22.0;
 
 impl App {
     /// UI のフォントで見出しの幅を測る (キャッシュする)。
@@ -59,7 +59,8 @@ impl App {
         let (can_left, can_right) = if fits {
             (false, false)
         } else {
-            tabstrip::can_scroll(&widths, avail, first, Some(self.cur))
+            // ◀ ▶ は前後のタブへ切り替えるので、端のタブでは押せない
+            (self.cur > 0, self.cur + 1 < self.tabs.len())
         };
         ui.set_tabs_overflow(!fits);
         ui.set_tabs_can_left(can_left);
@@ -96,7 +97,7 @@ impl App {
         }
     }
 
-    /// ◀ ▶ とホイールで、見せるタブの範囲を送る (選んでいるタブは変えない)。
+    /// ホイールで、見せるタブの範囲を送る (選んでいるタブは変えない)。
     pub(crate) fn scroll_tabs(&mut self, delta: isize) {
         let Some(ui) = self.ui.upgrade() else { return };
         let labels: Vec<String> = self
@@ -111,6 +112,16 @@ impl App {
         self.strip_follow = false;
         self.last_tabs.clear();
         self.update_tabs(&ui);
+    }
+
+    /// ◀ ▶: 前 / 次のタブへ切り替える (端では止まる。回らない)。切り替えた後は、選んだタブが
+    /// 見える範囲に入るように追従する (`strip_follow`)。
+    pub(crate) fn step_tab(&mut self, delta: isize) {
+        let n = self.cur as isize + delta;
+        if n < 0 || n >= self.tabs.len() as isize {
+            return;
+        }
+        self.select_tab(n as usize);
     }
 }
 

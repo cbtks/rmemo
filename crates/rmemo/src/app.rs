@@ -16,9 +16,9 @@ use std::time::Instant;
 use memo_core::editor::{CommandCtx, Editor, Outcome};
 use memo_core::instance::Server;
 use memo_core::keymap::{Key, KeyInput, Keymap, NamedKey, ResultKind, Scheme};
-use memo_core::keymap::{command_label, normalize, should_swallow};
+use memo_core::keymap::{normalize, should_swallow};
 use memo_core::layout::{Layout, Scroll};
-use memo_core::osdep::{self, Os};
+use memo_core::osdep::{self, Env, Os};
 use memo_core::selection;
 use memo_core::storage::{self, HtmlMode, Storage, ZOOM_MAX, ZOOM_MIN};
 use memo_core::theme::{Appearance, DARK, LIGHT, Palette, Rgb};
@@ -66,6 +66,9 @@ impl Default for Settings {
     }
 }
 
+/// URL をブラウザで開く関数 (本物は `osdep::open_url`)。
+pub type UrlOpener = Rc<dyn Fn(&str) -> std::io::Result<()>>;
+
 /// `App` の外の世界との接点 (テストで差し替える)。
 pub struct Services {
     pub clipboard: Clipboard,
@@ -73,6 +76,12 @@ pub struct Services {
     pub storage: Storage,
     pub dialogs: Rc<dyn Dialogs>,
     pub os: Os,
+    /// 環境変数と home (mermaid.min.js の場所とプレビューの一時ディレクトリの場所を決める)。
+    pub env: Env,
+    /// ブラウザで URL を開く (テストでは差し替える。実際には `osdep::open_url`)。
+    pub open_url: UrlOpener,
+    /// 導入済みのフォントのファミリーの一覧 (テストでは差し替える)。
+    pub fonts: Rc<dyn Fn() -> Vec<crate::fontdlg::FontEntry>>,
 }
 
 /// `App` を後から動かす手がかり。ダイアログの答えや timer のように、`App` を借りていない場所から
@@ -207,6 +216,17 @@ pub struct App {
     pub(crate) dialogs: Rc<dyn Dialogs>,
     pub(crate) storage: Storage,
     pub(crate) os: Os,
+    pub(crate) env: Env,
+    pub(crate) open_url: UrlOpener,
+    pub(crate) fonts: Rc<dyn Fn() -> Vec<crate::fontdlg::FontEntry>>,
+    // フォントのダイアログ、ヘルプ、About、システムの外観を読む窓
+    pub(crate) font_dlg: Option<crate::fontdlg::FontDlg>,
+    pub(crate) help: Option<crate::HelpWindow>,
+    pub(crate) about: Option<crate::AboutWindow>,
+    pub(crate) probe: Option<crate::SystemProbe>,
+    /// 実行したコマンド名 (メニューの結合テストが見る)。
+    #[cfg(test)]
+    pub(crate) ran: Vec<String>,
     pub(crate) next_tab_id: u64,
     /// 復元が終わるまでは session.json を書かない (空の状態で上書きしない)。
     pub(crate) session_ready: bool,
@@ -231,6 +251,33 @@ pub struct App {
 /// 文字を打つ以外のキー (変換中の文字を受けるときなど) で、制御文字を除いた文字列。
 fn printable(text: &str) -> String {
     text.chars().filter(|c| !c.is_control()).collect()
+}
+
+/// 配色を `Pal` に入れる (どの窓の `Pal` にも使う)。
+pub(crate) fn fill_pal(g: &Pal<'_>, p: &Palette) {
+    g.set_bg(rgb(p.bg));
+    g.set_fg(rgb(p.fg));
+    g.set_sel_bg(rgb(p.sel_bg));
+    g.set_cursor(rgb(p.cursor));
+    g.set_ln_bg(rgb(p.ln_bg));
+    g.set_ln_fg(rgb(p.ln_fg));
+    g.set_ln_cur_bg(rgb(p.ln_cur_bg));
+    g.set_ln_cur_fg(rgb(p.ln_cur_fg));
+    g.set_bar_bg(rgb(p.bar_bg));
+    g.set_bar_fg(rgb(p.bar_fg));
+    g.set_tab_bg(rgb(p.tab_bg));
+    g.set_tab_sel_bg(rgb(p.tab_sel_bg));
+    g.set_tab_fg(rgb(p.tab_fg));
+    g.set_trough(rgb(p.trough));
+    g.set_scroll(rgb(p.scroll));
+    g.set_scroll_active(rgb(p.scroll_active));
+    g.set_border(rgb(p.border));
+    g.set_entry_bg(rgb(p.entry_bg));
+    g.set_close_fg(rgb(p.close_fg));
+    g.set_close_hot_fg(rgb(p.close_hot_fg));
+    g.set_close_hot_bg(rgb(p.close_hot_bg));
+    g.set_hit_bg(rgb(p.search_hit_bg));
+    g.set_pre_bg(rgb(p.preedit_bg));
 }
 
 fn rgb(c: Rgb) -> slint::Color {
@@ -278,6 +325,15 @@ impl App {
             dialogs: services.dialogs,
             storage: services.storage,
             os: services.os,
+            env: services.env,
+            open_url: services.open_url,
+            fonts: services.fonts,
+            font_dlg: None,
+            help: None,
+            about: None,
+            probe: None,
+            #[cfg(test)]
+            ran: Vec::new(),
             next_tab_id: 2,
             session_ready: false,
             last_size: (storage::DEFAULT_WIDTH, storage::DEFAULT_HEIGHT),
@@ -295,8 +351,10 @@ impl App {
         *link.app.borrow_mut() = Rc::downgrade(&app);
         {
             let mut a = app.borrow_mut();
+            a.install_probe(ui, &link);
             a.apply_font(ui);
             a.apply_palette(ui);
+            a.rebuild_menu();
         }
         Self::connect(ui, &app, &link);
         ui.invoke_focus_editor();
@@ -361,8 +419,8 @@ impl App {
         on!(on_tab_select, |a, i| a.select_tab(i as usize));
         on!(on_tab_close, |a, i| a.request_close_tab(i as usize));
         on!(on_tab_new, |a| a.new_tab());
-        on!(on_tab_scroll_left, |a| a.scroll_tabs(-1));
-        on!(on_tab_scroll_right, |a| a.scroll_tabs(1));
+        on!(on_tab_scroll_left, |a| a.step_tab(-1));
+        on!(on_tab_scroll_right, |a| a.step_tab(1));
         on!(on_tab_wheel, |a, dy| a.scroll_tabs(if dy > 0.0 {
             -1
         } else {
@@ -372,13 +430,13 @@ impl App {
             a.strip_follow = true;
             a.refresh(false)
         });
-        on!(on_system_dark_changed, |a| a.on_system_dark_changed());
         on!(on_command, |a, name| a.run_command(&name));
-        on!(on_set_appearance, |a, n| a.set_appearance(match n {
-            1 => Appearance::Light,
-            2 => Appearance::Dark,
-            _ => Appearance::System,
-        }));
+        on!(on_menu_activated, |a, id| a.menu_activated(&id));
+        on!(on_font_pick, |a, i| a.font_pick(i));
+        on!(on_font_filter_edited, |a| a.font_filter_edited());
+        on!(on_font_move, |a, d| a.font_move(d));
+        on!(on_font_ok, |a| a.font_ok());
+        on!(on_font_cancel, |a| a.font_cancel());
         on!(on_mb_edited, |a| a.on_minibuffer_edited());
     }
 
@@ -444,10 +502,19 @@ impl App {
     }
 
     /// キーアサインを切り替える (S14 のメニューが使う)。
+    ///
+    /// 変わらなければ何もしない。変わるときは、検索・置換を中断し、C-x / ESC の待ちを取り消し、
+    /// メニュー ([+] の説明を含む) とヘルプを作り直して、session を保存する。
+    /// 「キーアサイン: Emacs」の表示はメニューの項目の処理 (`menu.rs`) が出す。
     pub fn set_scheme(&mut self, scheme: Scheme) {
+        if scheme == self.keymap.scheme() {
+            return;
+        }
         // 検索・置換の途中でキーの意味を変えない
         self.abort_search();
         self.keymap.set_scheme(scheme);
+        self.rebuild_menu();
+        self.refresh_help();
         self.save_session_now();
     }
 
@@ -460,6 +527,7 @@ impl App {
     #[allow(dead_code)] // S14 のプレビューが使う
     pub fn set_preview_html(&mut self, mode: HtmlMode) {
         self.preview_html = mode;
+        self.rebuild_menu();
         self.save_session_now();
     }
 
@@ -472,6 +540,7 @@ impl App {
     #[allow(dead_code)] // S14 のプレビューが使う
     pub fn set_preview_line_numbers(&mut self, on: bool) {
         self.preview_line_numbers = on;
+        self.rebuild_menu();
         self.save_session_now();
     }
 
@@ -534,6 +603,7 @@ impl App {
 
     pub fn set_wrap(&mut self, wrap: bool) {
         self.wrap = wrap;
+        self.rebuild_menu();
         self.tab_mut().hscroll = 0.0;
         self.refresh(true);
         self.save_session_now();
@@ -545,6 +615,7 @@ impl App {
         if let Some(ui) = self.ui.upgrade() {
             self.apply_palette(&ui);
         }
+        self.rebuild_menu();
         self.save_session_now();
     }
 
@@ -554,40 +625,48 @@ impl App {
         self.appearance.resolve_dark(sys)
     }
 
-    fn on_system_dark_changed(&mut self) {
-        if self.appearance == Appearance::System
-            && let Some(ui) = self.ui.upgrade()
-        {
+    /// システムの外観を読む窓を作り、変わったら追従するように結ぶ。MainWindow の
+    /// `Palette.color-scheme` は外観の選択で上書きする (メニューバーの色を合わせるため) ので、
+    /// システムの値はこの窓 (上書きしない) の `Palette` から読む。
+    fn install_probe(&mut self, ui: &MainWindow, link: &Link) {
+        let probe = crate::SystemProbe::new().expect("SystemProbe");
+        ui.set_system_dark(probe.get_dark());
+        let link = link.clone();
+        probe.on_dark_changed(move || {
+            link.post(Box::new(|a| a.on_system_dark_changed()));
+        });
+        self.probe = Some(probe);
+    }
+
+    /// システムの外観が変わった。
+    pub(crate) fn on_system_dark_changed(&mut self) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        if let Some(p) = &self.probe {
+            ui.set_system_dark(p.get_dark());
+        }
+        if self.appearance == Appearance::System {
             self.apply_palette(&ui);
         }
     }
 
     pub(crate) fn apply_palette(&mut self, ui: &MainWindow) {
-        let p: Palette = if self.is_dark() { DARK } else { LIGHT };
-        let g = ui.global::<Pal>();
-        g.set_bg(rgb(p.bg));
-        g.set_fg(rgb(p.fg));
-        g.set_sel_bg(rgb(p.sel_bg));
-        g.set_cursor(rgb(p.cursor));
-        g.set_ln_bg(rgb(p.ln_bg));
-        g.set_ln_fg(rgb(p.ln_fg));
-        g.set_ln_cur_bg(rgb(p.ln_cur_bg));
-        g.set_ln_cur_fg(rgb(p.ln_cur_fg));
-        g.set_bar_bg(rgb(p.bar_bg));
-        g.set_bar_fg(rgb(p.bar_fg));
-        g.set_tab_bg(rgb(p.tab_bg));
-        g.set_tab_sel_bg(rgb(p.tab_sel_bg));
-        g.set_tab_fg(rgb(p.tab_fg));
-        g.set_trough(rgb(p.trough));
-        g.set_scroll(rgb(p.scroll));
-        g.set_scroll_active(rgb(p.scroll_active));
-        g.set_border(rgb(p.border));
-        g.set_entry_bg(rgb(p.entry_bg));
-        g.set_close_fg(rgb(p.close_fg));
-        g.set_close_hot_fg(rgb(p.close_hot_fg));
-        g.set_close_hot_bg(rgb(p.close_hot_bg));
-        g.set_hit_bg(rgb(p.search_hit_bg));
-        g.set_pre_bg(rgb(p.preedit_bg));
+        let dark = self.is_dark();
+        let p: Palette = if dark { DARK } else { LIGHT };
+        fill_pal(&ui.global::<Pal>(), &p);
+        // Slint の部品 (メニューバーなど) の色も合わせる
+        ui.set_appearance(match self.appearance {
+            Appearance::System => 0,
+            Appearance::Light => 1,
+            Appearance::Dark => 2,
+        });
+        if let Some(h) = &self.help {
+            fill_pal(&h.global::<Pal>(), &p);
+            h.set_dark(dark);
+        }
+        if let Some(a) = &self.about {
+            fill_pal(&a.global::<Pal>(), &p);
+            a.set_dark(dark);
+        }
     }
 
     // ---- キー ----
@@ -854,6 +933,8 @@ impl App {
         if self.modal_open() {
             return; // ダイアログを出している間は、メニューからの操作も受けない
         }
+        #[cfg(test)]
+        self.ran.push(name.to_string());
         if self.keymap.pending() {
             // メニューから実行したときに C-x / ESC 待ちとその表示を残さない
             self.keymap.reset();
@@ -905,10 +986,9 @@ impl App {
             "find-file" => self.find_file(),
             "write-file" => self.cmd_write_file(),
             "reload-file" => self.reload_tab(),
-            // 後のステップで実装するもの
-            "preview-markdown" | "help" | "font" => {
-                self.set_echo(format!("{} は未実装です", command_label(name)));
-            }
+            "preview-markdown" => self.cmd_preview(),
+            "help" => self.show_help(),
+            "font" => self.open_font_dialog(),
             _ => self.run_editor_command(name),
         }
         self.refresh(true);

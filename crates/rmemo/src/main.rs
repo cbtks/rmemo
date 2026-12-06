@@ -2,10 +2,14 @@ mod app;
 mod clipboard;
 mod dialogs;
 mod fileops;
+mod fontdlg;
+mod help;
 mod isearch_ui;
 mod keys;
+mod menu;
 mod metrics;
 mod mouse;
+mod preview_ui;
 mod session;
 mod startup;
 mod tabs;
@@ -17,6 +21,8 @@ mod tests;
 #[cfg(test)]
 mod tests_files;
 #[cfg(test)]
+mod tests_menu;
+#[cfg(test)]
 mod tests_search;
 
 use std::path::PathBuf;
@@ -25,7 +31,7 @@ use app::{App, Services, Settings};
 use clipboard::Clipboard;
 use dialogs::SlintDialogs;
 use memo_core::instance::{self, Negotiation};
-use memo_core::osdep::Os;
+use memo_core::osdep::{Env, Os};
 use memo_core::storage::Storage;
 
 slint::include_modules!();
@@ -55,6 +61,9 @@ fn main() -> Result<(), slint::PlatformError> {
         storage: Storage::from_process(),
         dialogs: SlintDialogs::new(&ui),
         os: Os::current(),
+        env: Env::from_process(),
+        open_url: std::rc::Rc::new(memo_core::osdep::open_url),
+        fonts: std::rc::Rc::new(fontdlg::system_fonts),
     };
     let app = App::install(&ui, services, Settings::default());
     winit_hook::install(&ui, &app);

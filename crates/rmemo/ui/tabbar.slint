@@ -1,23 +1,56 @@
 import { TabItem, Pal } from "globals.slint";
 
+// 帯の右端のボタン。見かけは × と同じ 18x18px (帯の高さ 30px の中央)。押せる範囲は幅 22px。
 component IconButton inherits Rectangle {
     in property <string> text;
     in property <bool> enabled: true;
+    // ホバーしたときに出す説明 (空なら出さない)
+    in property <string> tip;
     callback clicked();
-    width: 26px;
-    background: ta.has-hover && root.enabled ? Pal.close-hot-bg : transparent;
+    width: 22px;
 
-    Text {
-        text: root.text;
-        color: root.enabled ? Pal.tab-fg : Pal.close-fg;
-        horizontal-alignment: center;
-        vertical-alignment: center;
+    Rectangle {
+        width: 18px;
+        height: 18px;
+        border-radius: 3px;
+        background: ta.has-hover && root.enabled ? Pal.close-hot-bg : transparent;
+
+        Text {
+            text: root.text;
+            font-size: 11px;
+            color: root.enabled ? Pal.tab-fg : Pal.close-fg;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
     }
 
     ta := TouchArea {
         enabled: root.enabled;
         clicked => {
             root.clicked();
+        }
+    }
+
+    if root.tip != "": Tooltip {
+        Rectangle {
+            background: Pal.entry-bg;
+            border-width: 1px;
+            border-color: Pal.border;
+
+            Text {
+                x: 4px;
+                y: 2px;
+                text: root.tip;
+                color: Pal.fg;
+            }
+
+            width: tip-measure.preferred-width + 8px;
+            height: tip-measure.preferred-height + 4px;
+
+            tip-measure := Text {
+                visible: false;
+                text: root.tip;
+            }
         }
     }
 }
@@ -31,6 +64,8 @@ export component TabBar inherits Rectangle {
     in property <bool> overflow;
     in property <bool> can-left;
     in property <bool> can-right;
+    // [+] の説明 (「新しいタブ (C-t)」)
+    in property <string> new-tab-tip;
     out property <length> bar-w: root.width;
     // 見出しの幅の測定用 (UI のフォント)。Rust が measure-text を設定して m-w を読む。
     in property <string> measure-text;
@@ -163,6 +198,7 @@ export component TabBar inherits Rectangle {
 
         IconButton {
             text: "+";
+            tip: root.new-tab-tip;
             clicked => {
                 root.new-tab();
             }

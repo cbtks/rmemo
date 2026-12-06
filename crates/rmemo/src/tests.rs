@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;
 
-use memo_core::osdep::Os;
+use memo_core::osdep::{Env, Os};
 use memo_core::storage::Storage;
 use slint::platform::{Key, WindowEvent};
 use slint::{ComponentHandle, LogicalPosition, LogicalSize, Model};
@@ -14,12 +14,15 @@ use crate::MainWindow;
 use crate::app::{App, Services, Settings};
 use crate::clipboard::Clipboard;
 use crate::dialogs::FakeDialogs;
+use crate::fontdlg::FontEntry;
 
 pub(crate) struct Fixture {
     pub(crate) ui: MainWindow,
     pub(crate) app: Rc<RefCell<App>>,
     /// 差し替えたダイアログ (答えを用意し、出した確認を見る)。
     pub(crate) dialogs: Rc<FakeDialogs>,
+    /// `open_url` に渡された URL (本物のブラウザは起動しない)。
+    pub(crate) opened: Rc<RefCell<Vec<String>>>,
     /// 一時のデータの場所 (`RMEMO_DIR` に当たる)。`setup()` が作ったものだけ消える。
     _tmp: Option<tempfile::TempDir>,
     pub(crate) data: std::path::PathBuf,
@@ -55,12 +58,29 @@ pub(crate) fn setup_with(
     let ui = MainWindow::new().unwrap();
     ui.window().set_size(LogicalSize::new(800.0, 600.0));
     let fake = FakeDialogs::new();
+    let opened = Rc::new(RefCell::new(Vec::<String>::new()));
     let dialogs = dialogs(&ui);
     let services = Services {
         clipboard: Clipboard::memory(Os::Linux),
         storage: Storage::at(data, Os::current()),
         dialogs: dialogs.unwrap_or_else(|| fake.clone()),
         os: Os::current(),
+        env: Env::new(data.join("home")),
+        open_url: {
+            let opened = opened.clone();
+            Rc::new(move |u| {
+                opened.borrow_mut().push(u.to_string());
+                Ok(())
+            })
+        },
+        fonts: Rc::new(|| {
+            vec![
+                FontEntry::new("Noto Sans Mono CJK JP", true),
+                FontEntry::new("DejaVu Sans Mono", true),
+                FontEntry::new("Alpha Serif", false),
+                FontEntry::new("Zeta Sans", false),
+            ]
+        }),
     };
     let app = App::install(&ui, services, Settings::default());
     ui.show().unwrap();
@@ -69,12 +89,18 @@ pub(crate) fn setup_with(
         ui,
         app,
         dialogs: fake,
+        opened,
         _tmp: None,
         data: data.to_path_buf(),
     }
 }
 
 impl Fixture {
+    /// 一時ディレクトリを画面と同じ寿命にする。
+    pub(crate) fn keep(&mut self, tmp: tempfile::TempDir) {
+        self._tmp = Some(tmp);
+    }
+
     pub(crate) fn dispatch(&self, ev: WindowEvent) {
         self.ui.window().dispatch_event(ev);
     }

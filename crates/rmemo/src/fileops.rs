@@ -98,7 +98,9 @@ impl App {
 
     /// ダイアログを出しているか。出している間は、キー、メニュー、マウスを受けない。
     pub fn modal_open(&self) -> bool {
-        self.ui.upgrade().is_some_and(|ui| ui.get_dlg_visible())
+        self.ui
+            .upgrade()
+            .is_some_and(|ui| ui.get_dlg_visible() || ui.get_font_dlg_visible())
     }
 
     fn link(&self) -> Link {
@@ -572,6 +574,13 @@ impl App {
 
     /// 確認が済んだ後で、アプリを終わらせる。
     fn finish_quit(&mut self) {
+        use slint::ComponentHandle;
+        if let Some(h) = self.help.take() {
+            let _ = h.hide();
+        }
+        if let Some(a) = self.about.take() {
+            let _ = a.hide();
+        }
         let _ = slint::quit_event_loop();
     }
 }
