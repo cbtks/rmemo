@@ -231,6 +231,10 @@ impl Session {
                     .map_or(0, |c| c.max(0) as usize),
             });
         }
+        // 範囲外の active は最後のエントリに丸める (元の版は復元のとき、`min(active, 最後)` から手前へ探す)
+        if raw_active.is_some_and(|a| a >= tabs_raw.len() as i64) {
+            s.active = s.tabs.len().saturating_sub(1);
+        }
         if let Some(w) = obj.get("window") {
             for (key, slot) in [("width", &mut s.width), ("height", &mut s.height)] {
                 if let Some(v) = w.get(key).and_then(Value::as_i64)
@@ -748,6 +752,12 @@ mod tests {
         );
         assert_eq!(d.tabs[1].cursor, 0);
         assert_eq!(d.active, 1); // 捨てたタブの分だけ詰める
+        // 範囲外の active は最後のエントリに丸める
+        write_session(
+            &s,
+            &json!({"tabs": [{"path": "/a"}, {"path": "/b"}], "active": 5}),
+        );
+        assert_eq!(s.load_session().unwrap().active, 1);
         assert_eq!((d.width, d.height), (800, 600));
         assert!(!d.wrap);
         assert_eq!(d.zoom, 20);

@@ -1,0 +1,291 @@
+//! ダイアログ (元の版の `fileops.Dialogs` に当たる)。
+//!
+//! - [`Dialogs`] は、ファイルを選ぶダイアログ (開く、名前を付けて保存) と、確認 (`choose`)、
+//!   エラー (`error`) をまとめた trait。結果は callback で受ける。テストでは同じ形の
+//!   `FakeDialogs` (scripted な答えを返す) に差し替える。
+//! - [`SlintDialogs`] が本物。ファイルを選ぶダイアログは rfd (非同期) を `slint::spawn_local` で待つ。
+//!   確認とエラーはメインウィンドウの上に重ねる Slint のダイアログ (`ui/dialog.slint`) で出す。
+//!   出している間、キーとマウスは下のウィンドウに届かない。ダイアログは 1 つずつ順に出す。
+//!
+//! callback は、`App` を借りていない場所 (Slint のイベント) から呼ばれる。`FakeDialogs` のように
+//! 呼び出しの中で同期に答えてもよい (`App` 側が `Link` で後から実行する)。
+
+use std::cell::RefCell;
+use std::collections::VecDeque;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
+use slint::{ComponentHandle, ModelRc, VecModel, Weak};
+
+use crate::MainWindow;
+
+/// 確認のダイアログ。ボタンは左から順に並ぶ。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Choice {
+    pub message: String,
+    pub detail: String,
+    pub buttons: Vec<String>,
+    /// ESC、C-g、ウィンドウを閉じる操作で選ばれるボタン。
+    pub cancel: usize,
+}
+
+pub type ChoiceCb = Box<dyn FnOnce(usize)>;
+pub type PathCb = Box<dyn FnOnce(Option<PathBuf>)>;
+
+pub trait Dialogs {
+    /// 「開く」のファイルダイアログ。取り消しは `None`。
+    fn open_file(&self, cb: PathCb);
+    /// 「名前を付けて保存」のファイルダイアログ。`initial_name` は初めに入れる名前、`dir` は初めに開く場所。
+    fn save_file(&self, initial_name: &str, dir: Option<&Path>, cb: PathCb);
+    /// ボタンを並べた確認。押されたボタンの番号を渡す。
+    fn choose(&self, choice: Choice, cb: ChoiceCb);
+    /// エラーの表示 (OK だけ)。答えを待たない。
+    fn error(&self, message: &str);
+}
+
+/// 出す順を待っているダイアログ。
+struct Pending {
+    choice: Choice,
+    cb: Option<ChoiceCb>,
+}
+
+#[derive(Default)]
+struct State {
+    queue: VecDeque<Pending>,
+    /// いま出しているダイアログの callback (エラーは `None`)。
+    shown: Option<Option<ChoiceCb>>,
+}
+
+/// 本物のダイアログ。
+pub struct SlintDialogs {
+    ui: Weak<MainWindow>,
+    state: Rc<RefCell<State>>,
+}
+
+impl SlintDialogs {
+    /// `ui` のダイアログの答え (`dlg-answered`) を受けるように結ぶ。
+    pub fn new(ui: &MainWindow) -> Rc<SlintDialogs> {
+        let state = Rc::new(RefCell::new(State::default()));
+        let weak = ui.as_weak();
+        {
+            let state = state.clone();
+            let weak = weak.clone();
+            ui.on_dlg_answered(move |i| Self::answered(&weak, &state, i.max(0) as usize));
+        }
+        Rc::new(SlintDialogs { ui: weak, state })
+    }
+
+    fn answered(ui: &Weak<MainWindow>, state: &Rc<RefCell<State>>, i: usize) {
+        let Some(cb) = state.borrow_mut().shown.take() else {
+            return; // 出していない (二重に届いた)
+        };
+        if let Some(ui) = ui.upgrade() {
+            ui.set_dlg_visible(false);
+            ui.invoke_focus_editor();
+        }
+        if let Some(cb) = cb {
+            cb(i);
+        }
+        Self::show_next(ui, state);
+    }
+
+    /// 何も出していなければ、待っている先頭を出す。
+    fn show_next(ui: &Weak<MainWindow>, state: &Rc<RefCell<State>>) {
+        let Some(ui) = ui.upgrade() else { return };
+        let mut st = state.borrow_mut();
+        if st.shown.is_some() {
+            return;
+        }
+        let Some(p) = st.queue.pop_front() else {
+            return;
+        };
+        ui.set_dlg_message(p.choice.message.as_str().into());
+        ui.set_dlg_detail(p.choice.detail.as_str().into());
+        let labels: Vec<slint::SharedString> =
+            p.choice.buttons.iter().map(|b| b.as_str().into()).collect();
+        ui.set_dlg_buttons(ModelRc::from(Rc::new(VecModel::from(labels))));
+        ui.set_dlg_cancel(p.choice.cancel as i32);
+        ui.set_dlg_sel(0);
+        ui.set_dlg_visible(true);
+        st.shown = Some(p.cb);
+    }
+
+    fn enqueue(&self, choice: Choice, cb: Option<ChoiceCb>) {
+        self.state
+            .borrow_mut()
+            .queue
+            .push_back(Pending { choice, cb });
+        Self::show_next(&self.ui, &self.state);
+    }
+
+    /// 親ウィンドウ (ダイアログを前面に出す相手) を付ける。取れなければそのまま。
+    fn with_parent(&self, dlg: rfd::AsyncFileDialog) -> rfd::AsyncFileDialog {
+        use slint::winit_030::WinitWindowAccessor;
+        let Some(ui) = self.ui.upgrade() else {
+            return dlg;
+        };
+        let mut slot = Some(dlg);
+        ui.window().with_winit_window(|w| {
+            if let Some(d) = slot.take() {
+                slot = Some(d.set_parent(w));
+            }
+        });
+        slot.expect("ダイアログは必ず戻す")
+    }
+
+    fn run_file_dialog(&self, dlg: rfd::AsyncFileDialog, save: bool, cb: PathCb) {
+        let dlg = self.with_parent(dlg);
+        let fut = async move {
+            let picked = if save {
+                dlg.save_file().await
+            } else {
+                dlg.pick_file().await
+            };
+            cb(picked.map(|h| h.path().to_path_buf()));
+        };
+        // イベントループが無い (起動前など) ときは取り消しとして扱う
+        if let Err(e) = slint::spawn_local(fut) {
+            eprintln!("ファイルダイアログを出せません: {e}");
+        }
+    }
+}
+
+impl Dialogs for SlintDialogs {
+    fn open_file(&self, cb: PathCb) {
+        let dlg = rfd::AsyncFileDialog::new().set_title("開く");
+        self.run_file_dialog(dlg, false, cb);
+    }
+
+    fn save_file(&self, initial_name: &str, dir: Option<&Path>, cb: PathCb) {
+        let mut dlg = rfd::AsyncFileDialog::new().set_title("名前を付けて保存");
+        if !initial_name.is_empty() {
+            dlg = dlg.set_file_name(initial_name);
+        }
+        if let Some(d) = dir {
+            dlg = dlg.set_directory(d);
+        }
+        self.run_file_dialog(dlg, true, cb);
+    }
+
+    fn choose(&self, choice: Choice, cb: ChoiceCb) {
+        self.enqueue(choice, Some(cb));
+    }
+
+    fn error(&self, message: &str) {
+        self.enqueue(
+            Choice {
+                message: message.to_string(),
+                detail: String::new(),
+                buttons: vec!["OK".to_string()],
+                cancel: 0,
+            },
+            None,
+        );
+    }
+}
+
+/// テスト用。`choose` と `open_file` と `save_file` は用意した答えを順に返し、`error` は記録する。
+/// 答えが無いのに呼ばれたら panic する (流れが想定と違う)。
+#[cfg(test)]
+pub use fake::FakeDialogs;
+
+#[cfg(test)]
+mod fake {
+    use super::*;
+
+    #[derive(Default)]
+    pub struct FakeDialogs {
+        pub open_answers: RefCell<VecDeque<Option<PathBuf>>>,
+        pub save_answers: RefCell<VecDeque<Option<PathBuf>>>,
+        pub choose_answers: RefCell<VecDeque<usize>>,
+        /// 出した確認 (message, detail, buttons)。
+        pub chooses: RefCell<Vec<(String, String, Vec<String>)>>,
+        pub errors: RefCell<Vec<String>>,
+        /// 「名前を付けて保存」に渡した初めの名前。
+        pub save_names: RefCell<Vec<String>>,
+        /// 「名前を付けて保存」に渡した初めの場所。
+        pub save_dirs: RefCell<Vec<Option<PathBuf>>>,
+    }
+
+    impl FakeDialogs {
+        pub fn new() -> Rc<FakeDialogs> {
+            Rc::new(FakeDialogs::default())
+        }
+
+        pub fn answer_choose(&self, answers: &[usize]) {
+            self.choose_answers
+                .borrow_mut()
+                .extend(answers.iter().copied());
+        }
+
+        pub fn answer_save(&self, p: Option<&Path>) {
+            self.save_answers
+                .borrow_mut()
+                .push_back(p.map(Path::to_path_buf));
+        }
+
+        pub fn answer_open(&self, p: Option<&Path>) {
+            self.open_answers
+                .borrow_mut()
+                .push_back(p.map(Path::to_path_buf));
+        }
+
+        /// 出した確認の message だけの一覧。
+        pub fn choose_messages(&self) -> Vec<String> {
+            self.chooses.borrow().iter().map(|c| c.0.clone()).collect()
+        }
+
+        /// 出した確認のボタンの一覧 (n 番目)。
+        pub fn choose_buttons(&self, n: usize) -> Vec<String> {
+            self.chooses.borrow()[n].2.clone()
+        }
+
+        pub fn choose_count(&self) -> usize {
+            self.chooses.borrow().len()
+        }
+
+        pub fn error_list(&self) -> Vec<String> {
+            self.errors.borrow().clone()
+        }
+    }
+
+    impl Dialogs for FakeDialogs {
+        fn open_file(&self, cb: PathCb) {
+            let a = self
+                .open_answers
+                .borrow_mut()
+                .pop_front()
+                .expect("open_file の答えが無い");
+            cb(a);
+        }
+
+        fn save_file(&self, initial_name: &str, dir: Option<&Path>, cb: PathCb) {
+            self.save_names.borrow_mut().push(initial_name.to_string());
+            self.save_dirs.borrow_mut().push(dir.map(Path::to_path_buf));
+            let a = self
+                .save_answers
+                .borrow_mut()
+                .pop_front()
+                .expect("save_file の答えが無い");
+            cb(a);
+        }
+
+        fn choose(&self, choice: Choice, cb: ChoiceCb) {
+            self.chooses.borrow_mut().push((
+                choice.message.clone(),
+                choice.detail.clone(),
+                choice.buttons.clone(),
+            ));
+            let a = self
+                .choose_answers
+                .borrow_mut()
+                .pop_front()
+                .unwrap_or_else(|| panic!("choose の答えが無い: {}", choice.message));
+            cb(a);
+        }
+
+        fn error(&self, message: &str) {
+            self.errors.borrow_mut().push(message.to_string());
+        }
+    }
+}

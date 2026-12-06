@@ -65,6 +65,10 @@ impl App {
     /// 画面を最新の状態にする。`ensure` ならカーソルが見える位置まで動かす。
     pub fn refresh(&mut self, ensure: bool) {
         let Some(ui) = self.ui.upgrade() else { return };
+        // 無名タブの自動保存 (変更の時刻を記録し、期限に timer を掛ける)。失敗のエコーを先に出す
+        let now = self.now_ms();
+        self.autosave_poll_all(now);
+        self.arm_autosave_timer(now);
         self.update_status(&ui);
         self.update_tabs(&ui);
         let (vw, vh) = (ui.get_view_w(), ui.get_view_h());
@@ -74,7 +78,7 @@ impl App {
         self.render(&ui, vw, vh, ensure);
     }
 
-    fn update_status(&mut self, ui: &MainWindow) {
+    pub(crate) fn update_status(&mut self, ui: &MainWindow) {
         let t = &self.tabs[self.cur];
         let (l, c) = t.ed.status_pos();
         ui.set_pos_text(format!("行 {l}, 列 {c}").into());

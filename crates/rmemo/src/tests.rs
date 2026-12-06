@@ -2,42 +2,89 @@
 //! クリップボードは実際のものに触れず、メモリ上のものを使う。
 
 use std::cell::RefCell;
+use std::path::Path;
 use std::rc::Rc;
 
 use memo_core::osdep::Os;
+use memo_core::storage::Storage;
 use slint::platform::{Key, WindowEvent};
 use slint::{ComponentHandle, LogicalPosition, LogicalSize, Model};
 
 use crate::MainWindow;
-use crate::app::{App, Settings};
+use crate::app::{App, Services, Settings};
 use crate::clipboard::Clipboard;
+use crate::dialogs::FakeDialogs;
 
-struct Fixture {
-    ui: MainWindow,
-    app: Rc<RefCell<App>>,
+pub(crate) struct Fixture {
+    pub(crate) ui: MainWindow,
+    pub(crate) app: Rc<RefCell<App>>,
+    /// 差し替えたダイアログ (答えを用意し、出した確認を見る)。
+    pub(crate) dialogs: Rc<FakeDialogs>,
+    /// 一時のデータの場所 (`RMEMO_DIR` に当たる)。`setup()` が作ったものだけ消える。
+    _tmp: Option<tempfile::TempDir>,
+    pub(crate) data: std::path::PathBuf,
 }
 
-fn setup() -> Fixture {
-    i_slint_backend_testing::init_no_event_loop();
+/// 一時ディレクトリをデータの場所にした画面。実際の `~/.rmemo` には触らない。
+pub(crate) fn setup() -> Fixture {
+    let tmp = tempfile::tempdir().unwrap();
+    let data = tmp.path().join("data");
+    let mut f = setup_in(&data);
+    f._tmp = Some(tmp);
+    f
+}
+
+/// データの場所を指定した画面 (同じ場所で 2 つ目を作って、復元を確かめる)。
+pub(crate) fn setup_in(data: &Path) -> Fixture {
+    setup_with(data, |_| None)
+}
+
+/// ダイアログを差し替える画面。`dialogs` が `None` を返せば、答えを用意する `FakeDialogs` を使う。
+pub(crate) fn setup_with(
+    data: &Path,
+    dialogs: impl FnOnce(&MainWindow) -> Option<Rc<dyn crate::dialogs::Dialogs>>,
+) -> Fixture {
+    thread_local! {
+        static INIT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+    // バックエンドはスレッドごとに 1 回だけ決められる (1 つのテストで画面を複数作れるように)
+    if !INIT.get() {
+        i_slint_backend_testing::init_no_event_loop();
+        INIT.set(true);
+    }
     let ui = MainWindow::new().unwrap();
     ui.window().set_size(LogicalSize::new(800.0, 600.0));
-    let app = App::install(&ui, Clipboard::memory(Os::Linux), Settings::default());
+    let fake = FakeDialogs::new();
+    let dialogs = dialogs(&ui);
+    let services = Services {
+        clipboard: Clipboard::memory(Os::Linux),
+        storage: Storage::at(data, Os::current()),
+        dialogs: dialogs.unwrap_or_else(|| fake.clone()),
+        os: Os::current(),
+    };
+    let app = App::install(&ui, services, Settings::default());
     ui.show().unwrap();
     app.borrow_mut().refresh(true);
-    Fixture { ui, app }
+    Fixture {
+        ui,
+        app,
+        dialogs: fake,
+        _tmp: None,
+        data: data.to_path_buf(),
+    }
 }
 
 impl Fixture {
-    fn dispatch(&self, ev: WindowEvent) {
+    pub(crate) fn dispatch(&self, ev: WindowEvent) {
         self.ui.window().dispatch_event(ev);
     }
 
-    fn key(&self, text: &str) {
+    pub(crate) fn key(&self, text: &str) {
         self.dispatch(WindowEvent::KeyPressed { text: text.into() });
         self.dispatch(WindowEvent::KeyReleased { text: text.into() });
     }
 
-    fn with_mod(&self, modifier: Key, text: &str) {
+    pub(crate) fn with_mod(&self, modifier: Key, text: &str) {
         let m: slint::SharedString = char::from(modifier).to_string().into();
         self.dispatch(WindowEvent::KeyPressed { text: m.clone() });
         self.key(text);
@@ -45,30 +92,30 @@ impl Fixture {
     }
 
     /// Ctrl + 文字 (`C-x`)。
-    fn ctrl(&self, text: &str) {
+    pub(crate) fn ctrl(&self, text: &str) {
         self.with_mod(Key::Control, text);
     }
 
     /// Alt + 文字 (`M-x`)。
-    fn alt(&self, text: &str) {
+    pub(crate) fn alt(&self, text: &str) {
         self.with_mod(Key::Alt, text);
     }
 
-    fn type_str(&self, s: &str) {
+    pub(crate) fn type_str(&self, s: &str) {
         for c in s.chars() {
             self.key(&c.to_string());
         }
     }
 
-    fn text(&self) -> String {
+    pub(crate) fn text(&self) -> String {
         self.app.borrow().ed().text().to_string()
     }
 
-    fn echo(&self) -> String {
+    pub(crate) fn echo(&self) -> String {
         self.ui.get_echo().to_string()
     }
 
-    fn cursor(&self) -> usize {
+    pub(crate) fn cursor(&self) -> usize {
         self.app.borrow().ed().cursor()
     }
 }
@@ -102,9 +149,10 @@ fn prefix_key_shows_wait_state_then_message() {
     f.ctrl("x");
     assert_eq!(f.echo(), "C-x-");
     assert!(f.app.borrow().keymap.pending());
-    // C-x C-s は後のステップで実装する。未実装のメッセージが出て、文字は入らない
+    // C-x C-s は保存。無名タブなので、名前を付けて保存のダイアログ (取り消す) が出て、文字は入らない
+    f.dialogs.answer_save(None);
     f.ctrl("s");
-    assert!(f.echo().contains("未実装"), "{}", f.echo());
+    assert_eq!(f.dialogs.save_names.borrow().len(), 1);
     assert_eq!(f.text(), "");
     assert!(!f.app.borrow().keymap.pending());
     // 未定義の C-x 系
@@ -178,12 +226,14 @@ fn new_tab_and_tab_switching() {
         text: char::from(Key::Shift).to_string().into(),
     });
     assert_eq!(f.app.borrow().current_index(), 1);
-    // C-x k でタブを閉じる
+    // C-x k でタブを閉じる (内容のある無名タブは削除の確認が出る。「削除して閉じる」)
+    f.dialogs.answer_choose(&[0]);
     f.ctrl("x");
     f.key("k");
     assert_eq!(f.app.borrow().tab_count(), 1);
     assert_eq!(f.text(), "one");
     // 最後のタブを閉じたら空のタブができる
+    f.dialogs.answer_choose(&[0]);
     f.ctrl("x");
     f.key("k");
     assert_eq!(f.app.borrow().tab_count(), 1);

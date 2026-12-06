@@ -8,21 +8,24 @@
 //!   passthrough)。passthrough は割り当ての無い文字や矢印キーで、ここで既定の編集をする。
 
 use std::cell::RefCell;
-use std::collections::HashMap;
-use std::rc::Rc;
+use std::collections::{HashMap, VecDeque};
+use std::path::PathBuf;
+use std::rc::{Rc, Weak as RcWeak};
 use std::time::Instant;
 
 use memo_core::editor::{CommandCtx, Editor, Outcome};
+use memo_core::instance::Server;
 use memo_core::keymap::{Key, KeyInput, Keymap, NamedKey, ResultKind, Scheme};
 use memo_core::keymap::{command_label, normalize, should_swallow};
 use memo_core::layout::{Layout, Scroll};
-use memo_core::osdep;
+use memo_core::osdep::{self, Os};
 use memo_core::selection;
-use memo_core::storage::{ZOOM_MAX, ZOOM_MIN};
+use memo_core::storage::{self, HtmlMode, Storage, ZOOM_MAX, ZOOM_MIN};
 use memo_core::theme::{Appearance, DARK, LIGHT, Palette, Rgb};
 use slint::{ComponentHandle, ModelRc, VecModel, Weak};
 
 use crate::clipboard::Clipboard;
+use crate::dialogs::Dialogs;
 use crate::keys::key_input;
 use crate::metrics::Metrics;
 use crate::{MainWindow, Pal, RowData, TabItem};
@@ -36,7 +39,7 @@ pub const PAD: f32 = 6.0;
 /// スクロールバーの幅 (px)。
 pub const BAR_W: f32 = 12.0;
 
-/// 起動時の設定 (S12 が session.json から作る)。
+/// 起動時の設定 (session.json の復元 (`restore_session`) が上書きする)。
 #[derive(Debug, Clone)]
 pub struct Settings {
     pub font: String,
@@ -44,6 +47,8 @@ pub struct Settings {
     pub wrap: bool,
     pub appearance: Appearance,
     pub scheme: Scheme,
+    pub preview_html: HtmlMode,
+    pub preview_line_numbers: bool,
 }
 
 impl Default for Settings {
@@ -54,12 +59,70 @@ impl Default for Settings {
             wrap: false,
             appearance: Appearance::System,
             scheme: Scheme::DEFAULT,
+            preview_html: HtmlMode::Safe,
+            preview_line_numbers: true,
+        }
+    }
+}
+
+/// `App` の外の世界との接点 (テストで差し替える)。
+pub struct Services {
+    pub clipboard: Clipboard,
+    /// データの場所 (無名メモと session.json)。
+    pub storage: Storage,
+    pub dialogs: Rc<dyn Dialogs>,
+    pub os: Os,
+}
+
+/// `App` を後から動かす手がかり。ダイアログの答えや timer のように、`App` を借りていない場所から
+/// `App` の続きの処理を頼むのに使う。
+///
+/// `post` は処理を待ち行列に積み、`App` を借りられれば (`pump`) すぐ順に実行する。借りられない
+/// (呼び出しの途中で同期に答えが返った) ときは積んだままにして、呼び出しが終わった後の `pump`
+/// (Slint のコールバックの出口) で実行する。
+#[derive(Clone)]
+pub struct Link {
+    app: Rc<RefCell<RcWeak<RefCell<App>>>>,
+    queue: Rc<RefCell<VecDeque<Cont>>>,
+}
+
+/// 後で `App` に対して行う処理。
+pub type Cont = Box<dyn FnOnce(&mut App)>;
+
+impl Link {
+    fn new() -> Link {
+        Link {
+            app: Rc::new(RefCell::new(RcWeak::new())),
+            queue: Rc::new(RefCell::new(VecDeque::new())),
+        }
+    }
+
+    pub fn post(&self, c: Cont) {
+        self.queue.borrow_mut().push_back(c);
+        self.pump();
+    }
+
+    /// 待っている処理を、`App` を借りられる限り実行する。
+    pub fn pump(&self) {
+        let Some(app) = self.app.borrow().upgrade() else {
+            return;
+        };
+        loop {
+            let Ok(mut a) = app.try_borrow_mut() else {
+                return;
+            };
+            let next = self.queue.borrow_mut().pop_front();
+            let Some(c) = next else { return };
+            c(&mut a);
+            a.refresh(false);
         }
     }
 }
 
 /// 1 つのタブ。文書と、その表示の状態。
 pub struct Tab {
+    /// タブを見分ける番号 (閉じた後に答えが返っても、別のタブと取り違えない)。
+    pub id: u64,
     pub ed: Editor,
     pub layout: Layout,
     /// 一番上に出す表示行。
@@ -75,8 +138,9 @@ pub struct Tab {
 }
 
 impl Tab {
-    pub fn new(ed: Editor) -> Self {
+    pub fn new(id: u64, ed: Editor) -> Self {
         Tab {
+            id,
             ed,
             layout: Layout::new(),
             top: Scroll::default(),
@@ -136,8 +200,30 @@ pub struct App {
     pub(crate) last_tabs: Vec<(String, u32, bool, usize)>,
     // ミニバッファ (S13 が使う)
     pub(crate) mb_visible: bool,
-    /// 終了が求められた (S12 が確認の後で閉じる)。
-    pub quit_requested: bool,
+    // ファイル操作とセッション (fileops.rs、session.rs)
+    pub(crate) link: Link,
+    pub(crate) dialogs: Rc<dyn Dialogs>,
+    pub(crate) storage: Storage,
+    pub(crate) os: Os,
+    pub(crate) next_tab_id: u64,
+    /// 復元が終わるまでは session.json を書かない (空の状態で上書きしない)。
+    pub(crate) session_ready: bool,
+    /// 最後に分かっているウィンドウの大きさ (論理 px)。画面が無いときの保存に使う。
+    pub(crate) last_size: (u32, u32),
+    pub(crate) preview_html: HtmlMode,
+    pub(crate) preview_line_numbers: bool,
+    /// プレビューの一時ディレクトリ (S14 が作る。終了で消す)。
+    pub(crate) preview_dir: Option<PathBuf>,
+    // 終了
+    pub(crate) quitting: bool,
+    pub(crate) quit_confirmed: bool,
+    // 自動保存
+    pub(crate) epoch: Instant,
+    pub(crate) autosave_timer: slint::Timer,
+    pub(crate) armed_deadline: Option<u64>,
+    // 二重起動の防止
+    pub(crate) server: Option<Server>,
+    pub(crate) poll_timer: slint::Timer,
 }
 
 /// 文字を打つ以外のキー (変換中の文字を受けるときなど) で、制御文字を除いた文字列。
@@ -151,7 +237,7 @@ fn rgb(c: Rgb) -> slint::Color {
 
 impl App {
     /// `ui` に結んで、最初の空のタブを開く。
-    pub fn install(ui: &MainWindow, clipboard: Clipboard, settings: Settings) -> Rc<RefCell<App>> {
+    pub fn install(ui: &MainWindow, services: Services, settings: Settings) -> Rc<RefCell<App>> {
         let model = Rc::new(VecModel::<RowData>::default());
         let tab_model = Rc::new(VecModel::<TabItem>::default());
         let all_tab_model = Rc::new(VecModel::<TabItem>::default());
@@ -159,12 +245,13 @@ impl App {
         ui.set_tabs(ModelRc::from(tab_model.clone()));
         ui.set_all_tabs(ModelRc::from(all_tab_model.clone()));
         let metrics = Metrics::new(ui);
+        let link = Link::new();
         let app = Rc::new(RefCell::new(App {
             ui: ui.as_weak(),
-            tabs: vec![Tab::new(Editor::new_blank())],
+            tabs: vec![Tab::new(1, Editor::new_blank())],
             cur: 0,
             keymap: Keymap::new(settings.scheme),
-            clipboard,
+            clipboard: services.clipboard,
             metrics,
             model,
             tab_model,
@@ -184,36 +271,76 @@ impl App {
             tab_widths: HashMap::new(),
             last_tabs: Vec::new(),
             mb_visible: false,
-            quit_requested: false,
+            link: link.clone(),
+            dialogs: services.dialogs,
+            storage: services.storage,
+            os: services.os,
+            next_tab_id: 2,
+            session_ready: false,
+            last_size: (storage::DEFAULT_WIDTH, storage::DEFAULT_HEIGHT),
+            preview_html: settings.preview_html,
+            preview_line_numbers: settings.preview_line_numbers,
+            preview_dir: None,
+            quitting: false,
+            quit_confirmed: false,
+            epoch: Instant::now(),
+            autosave_timer: slint::Timer::default(),
+            armed_deadline: None,
+            server: None,
+            poll_timer: slint::Timer::default(),
         }));
+        *link.app.borrow_mut() = Rc::downgrade(&app);
         {
             let mut a = app.borrow_mut();
             a.apply_font(ui);
             a.apply_palette(ui);
         }
-        Self::connect(ui, &app);
+        Self::connect(ui, &app, &link);
         ui.invoke_focus_editor();
         app.borrow_mut().refresh(true);
         app
     }
 
     /// Slint のコールバックを結ぶ。
-    fn connect(ui: &MainWindow, app: &Rc<RefCell<App>>) {
+    fn connect(ui: &MainWindow, app: &Rc<RefCell<App>>, link: &Link) {
+        // どのコールバックも、`App` を返した後で `link.pump()` を呼ぶ (ダイアログの答えなど、
+        // `App` を借りている間に積まれた続きの処理を実行する)。
         macro_rules! on {
             ($setter:ident, |$a:ident $(, $p:ident)*| $body:expr) => {{
                 let app = app.clone();
+                let link = link.clone();
                 ui.$setter(move |$($p),*| {
                     if let Ok(mut $a) = app.try_borrow_mut() {
                         $body
                     }
+                    link.pump();
                 });
             }};
         }
         {
             let app = app.clone();
+            let link = link.clone();
             ui.on_key(move |text, ctrl, alt, shift, meta| {
-                app.try_borrow_mut()
-                    .map_or(true, |mut a| a.on_key(&text, ctrl, alt, shift, meta))
+                let handled = app
+                    .try_borrow_mut()
+                    .map_or(true, |mut a| a.on_key(&text, ctrl, alt, shift, meta));
+                link.pump();
+                handled
+            });
+        }
+        {
+            // ウィンドウの閉じるボタン。確認が済むまで閉じず、終わったら `finish_quit` が終わらせる
+            let weak = Rc::downgrade(app);
+            let link = link.clone();
+            ui.window().on_close_requested(move || {
+                let confirmed = weak
+                    .upgrade()
+                    .is_some_and(|a| a.try_borrow().is_ok_and(|a| a.quit_confirmed));
+                if confirmed {
+                    return slint::CloseRequestResponse::HideWindow;
+                }
+                link.post(Box::new(|a| a.request_quit()));
+                slint::CloseRequestResponse::KeepWindowShown
             });
         }
         on!(on_typed, |a, t| a.on_typed(&t));
@@ -229,7 +356,7 @@ impl App {
         on!(on_hpage, |a, d| a.on_hpage(d));
         on!(on_viewport_changed, |a| a.refresh(false));
         on!(on_tab_select, |a, i| a.select_tab(i as usize));
-        on!(on_tab_close, |a, i| a.close_tab(i as usize));
+        on!(on_tab_close, |a, i| a.request_close_tab(i as usize));
         on!(on_tab_new, |a| a.new_tab());
         on!(on_tab_scroll_left, |a| a.scroll_tabs(-1));
         on!(on_tab_scroll_right, |a| a.scroll_tabs(1));
@@ -288,35 +415,59 @@ impl App {
 
     // ---- 設定 ----
 
-    #[allow(dead_code)] // S12 / S13 / S14 が使う
+    #[allow(dead_code)] // S14 のメニューが使う
     pub fn font(&self) -> &str {
         &self.font
     }
 
-    #[allow(dead_code)] // S12 / S13 / S14 が使う
+    #[allow(dead_code)] // S14 のメニューが使う
     pub fn zoom(&self) -> i32 {
         self.zoom
     }
 
-    #[allow(dead_code)] // S12 / S13 / S14 が使う
+    #[allow(dead_code)] // S14 のメニューが使う
     pub fn wrap(&self) -> bool {
         self.wrap
     }
 
-    #[allow(dead_code)] // S12 / S13 / S14 が使う
+    #[allow(dead_code)] // S14 のメニューが使う
     pub fn appearance(&self) -> Appearance {
         self.appearance
     }
 
-    #[allow(dead_code)] // S12 / S13 / S14 が使う
+    #[allow(dead_code)] // S14 のメニューが使う
     pub fn scheme(&self) -> Scheme {
         self.keymap.scheme()
     }
 
     /// キーアサインを切り替える (S14 のメニューが使う)。
-    #[allow(dead_code)] // S12 / S13 / S14 が使う
     pub fn set_scheme(&mut self, scheme: Scheme) {
         self.keymap.set_scheme(scheme);
+        self.save_session_now();
+    }
+
+    #[allow(dead_code)] // S14 のプレビューが使う
+    pub fn preview_html(&self) -> HtmlMode {
+        self.preview_html
+    }
+
+    /// プレビューでの HTML の扱いを変える (S14 のメニューが使う)。
+    #[allow(dead_code)] // S14 のプレビューが使う
+    pub fn set_preview_html(&mut self, mode: HtmlMode) {
+        self.preview_html = mode;
+        self.save_session_now();
+    }
+
+    #[allow(dead_code)] // S14 のプレビューが使う
+    pub fn preview_line_numbers(&self) -> bool {
+        self.preview_line_numbers
+    }
+
+    /// プレビューに行番号を付けるかを変える (S14 のメニューが使う)。
+    #[allow(dead_code)] // S14 のプレビューが使う
+    pub fn set_preview_line_numbers(&mut self, on: bool) {
+        self.preview_line_numbers = on;
+        self.save_session_now();
     }
 
     /// 文字の大きさ (論理 px)。
@@ -357,13 +508,13 @@ impl App {
     }
 
     /// フォントのファミリーを変える (S14 のダイアログが使う)。
-    #[allow(dead_code)] // S12 / S13 / S14 が使う
     pub fn set_font(&mut self, font: &str) {
         self.font = font.to_string();
         if let Some(ui) = self.ui.upgrade() {
             self.apply_font(&ui);
         }
         self.refresh(true);
+        self.save_session_now();
     }
 
     /// ズームを変える (範囲は -5..=20)。
@@ -373,12 +524,14 @@ impl App {
             self.apply_font(&ui);
         }
         self.refresh(true);
+        self.save_session_now();
     }
 
     pub fn set_wrap(&mut self, wrap: bool) {
         self.wrap = wrap;
         self.tab_mut().hscroll = 0.0;
         self.refresh(true);
+        self.save_session_now();
     }
 
     /// 外観を変える (システムに合わせる / ライト / ダーク)。
@@ -387,6 +540,7 @@ impl App {
         if let Some(ui) = self.ui.upgrade() {
             self.apply_palette(&ui);
         }
+        self.save_session_now();
     }
 
     /// 今の外観が暗いか。
@@ -541,6 +695,9 @@ impl App {
 
     /// IME の確定した文字 (見えない `TextInput` の `edited`)。
     pub(crate) fn on_typed(&mut self, text: &str) {
+        if self.modal_open() {
+            return;
+        }
         let t: String = text.chars().filter(|&c| c != '\r' && c != '\0').collect();
         if t.is_empty() {
             return;
@@ -697,6 +854,9 @@ impl App {
 
     /// キーマップのコマンド名で実行する (キーとメニューの両方から)。
     pub fn run_command(&mut self, name: &str) {
+        if self.modal_open() {
+            return; // ダイアログを出している間は、メニューからの操作も受けない
+        }
         if self.keymap.pending() {
             // メニューから実行したときに C-x / ESC 待ちとその表示を残さない
             self.keymap.reset();
@@ -714,8 +874,7 @@ impl App {
             "new-tab" => self.new_tab(),
             "next-tab" => self.switch_tab(1),
             "previous-tab" => self.switch_tab(-1),
-            // TODO(S12): 変更があれば保存の確認を出す
-            "close-tab" => self.close_tab(self.cur),
+            "close-tab" => self.request_close_tab(self.cur),
             "zoom-in" => self.set_zoom(self.zoom + 1),
             "zoom-out" => self.set_zoom(self.zoom - 1),
             "zoom-reset" => self.set_zoom(0),
@@ -727,14 +886,14 @@ impl App {
                 }
                 self.run_editor_command(name);
             }
-            // TODO(S12): 変更があれば確認を出してから閉じる
-            "quit" => {
-                self.quit_requested = true;
-                let _ = slint::quit_event_loop();
-            }
+            "quit" => self.request_quit(),
+            "save" => self.cmd_save(),
+            "find-file" => self.find_file(),
+            "write-file" => self.cmd_write_file(),
+            "reload-file" => self.reload_tab(),
             // 後のステップで実装するもの
-            "save" | "find-file" | "write-file" | "reload-file" | "isearch-forward"
-            | "isearch-backward" | "query-replace" | "preview-markdown" | "help" | "font" => {
+            "isearch-forward" | "isearch-backward" | "query-replace" | "preview-markdown"
+            | "help" | "font" => {
                 self.set_echo(format!("{} は未実装です", command_label(name)));
             }
             _ => self.run_editor_command(name),
@@ -778,18 +937,35 @@ impl App {
 
     // ---- タブ ----
 
-    pub fn new_tab(&mut self) {
-        self.tabs.push(Tab::new(Editor::new_blank()));
-        self.cur = self.tabs.len() - 1;
-        self.after_tab_change();
+    /// 新しいタブの番号を取る。
+    pub(crate) fn make_tab(&mut self, ed: Editor) -> Tab {
+        let id = self.next_tab_id;
+        self.next_tab_id += 1;
+        Tab::new(id, ed)
     }
 
-    /// 開いているタブに文書を足して選ぶ (S12 のファイルを開く処理が使う)。
-    #[allow(dead_code)] // S12 / S13 / S14 が使う
-    pub fn add_tab(&mut self, ed: Editor) {
-        self.tabs.push(Tab::new(ed));
+    pub fn new_tab(&mut self) {
+        let t = self.make_tab(Editor::new_blank());
+        self.tabs.push(t);
         self.cur = self.tabs.len() - 1;
         self.after_tab_change();
+        self.save_session_now();
+    }
+
+    /// 開いているタブに文書を足して選ぶ。足したタブの番号を返す。
+    pub fn add_tab(&mut self, ed: Editor) -> u64 {
+        let t = self.make_tab(ed);
+        let id = t.id;
+        self.tabs.push(t);
+        self.cur = self.tabs.len() - 1;
+        self.after_tab_change();
+        self.save_session_now();
+        id
+    }
+
+    /// 番号のタブの今の位置。閉じていれば None。
+    pub fn index_of(&self, id: u64) -> Option<usize> {
+        self.tabs.iter().position(|t| t.id == id)
     }
 
     pub fn select_tab(&mut self, i: usize) {
@@ -805,22 +981,24 @@ impl App {
         self.after_tab_change();
     }
 
-    /// タブを閉じる。最後のタブなら空のタブを作る。
+    /// タブを閉じる (確認は済んでいる前提。無名の保存先の始末も呼び出し側)。最後のタブなら空のタブを作る。
     pub fn close_tab(&mut self, i: usize) {
         if i >= self.tabs.len() {
             return;
         }
         self.tabs.remove(i);
         if self.tabs.is_empty() {
-            self.tabs.push(Tab::new(Editor::new_blank()));
+            let t = self.make_tab(Editor::new_blank());
+            self.tabs.push(t);
             self.cur = 0;
         } else if self.cur > i || self.cur >= self.tabs.len() {
             self.cur = self.cur.saturating_sub(1).min(self.tabs.len() - 1);
         }
         self.after_tab_change();
+        self.save_session_now();
     }
 
-    fn after_tab_change(&mut self) {
+    pub(crate) fn after_tab_change(&mut self) {
         self.strip_follow = true;
         self.drag = None;
         self.echo.clear();

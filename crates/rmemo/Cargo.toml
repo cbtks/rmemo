@@ -15,9 +15,12 @@ memo-core = { path = "../memo-core" }
 slint = { version = "=1.19.1", features = ["unstable-winit-030"] }
 
 arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"] }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+rfd = "0.18"
 
 [dev-dependencies]
 i-slint-backend-testing = "=1.19.1"
+tempfile = "3"
 
 [build-dependencies]
 slint-build = "=1.19.1"

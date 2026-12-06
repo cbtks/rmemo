@@ -2,6 +2,7 @@ import { Palette } from "std-widgets.slint";
 import { RowData, TabItem, Pal } from "globals.slint";
 import { EditorView } from "editorview.slint";
 import { TabBar } from "tabbar.slint";
+import { ModalDialog } from "dialog.slint";
 
 export { RowData, TabItem, Pal }
 
@@ -77,6 +78,29 @@ export component MainWindow inherits Window {
     in property <string> pos-text;
     in property <string> newline-text;
     in property <string> encoding-text;
+
+    // ---- 確認とエラーのダイアログ (Rust の SlintDialogs が使う) ----
+    in property <bool> dlg-visible;
+    in property <string> dlg-message;
+    in property <string> dlg-detail;
+    in property <[string]> dlg-buttons;
+    // 選択中のボタン (最初は 0)
+    in-out property <int> dlg-sel;
+    // 取り消しにあたるボタン (ESC、C-g)
+    in property <int> dlg-cancel;
+    callback dlg-answered(int);
+
+    function dlg-key(text: string, ctrl: bool, shift: bool) {
+        if (text == Key.Escape || (ctrl && text == "g")) {
+            root.dlg-answered(root.dlg-cancel);
+        } else if (text == Key.Return || text == " ") {
+            root.dlg-answered(root.dlg-sel);
+        } else if (text == Key.RightArrow || (text == Key.Tab && !shift)) {
+            root.dlg-sel = Math.mod(root.dlg-sel + 1, root.dlg-buttons.length);
+        } else if (text == Key.LeftArrow || text == Key.Backtab || (text == Key.Tab && shift)) {
+            root.dlg-sel = Math.mod(root.dlg-sel + root.dlg-buttons.length - 1, root.dlg-buttons.length);
+        }
+    }
 
     // ---- 外観 ----
     // システムの外観がダークか。Rust が「システムに合わせる」のときに見る。
@@ -211,6 +235,11 @@ export component MainWindow inherits Window {
         height: root.height;
 
         capture-key-pressed(event) => {
+            // ダイアログを出している間は、キーをすべてダイアログが受ける
+            if (root.dlg-visible) {
+                root.dlg-key(event.text, event.modifiers.control, event.modifiers.shift);
+                return accept;
+            }
             if (root.key(event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift, event.modifiers.meta)) {
                 return accept;
             }
@@ -302,6 +331,18 @@ export component MainWindow inherits Window {
                             vertical-alignment: center;
                         }
                     }
+                }
+            }
+
+            if root.dlg-visible: ModalDialog {
+                width: parent.width;
+                height: parent.height;
+                message: root.dlg-message;
+                detail: root.dlg-detail;
+                buttons: root.dlg-buttons;
+                selected: root.dlg-sel;
+                answered(i) => {
+                    root.dlg-answered(i);
                 }
             }
         }

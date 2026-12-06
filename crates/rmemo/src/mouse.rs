@@ -171,6 +171,9 @@ impl App {
     }
 
     pub(crate) fn on_wheel(&mut self, dx: f32, dy: f32) {
+        if self.modal_open() {
+            return;
+        }
         let lh = self.metrics.lh;
         let nrows = self.visible_rows();
         if dy != 0.0 {

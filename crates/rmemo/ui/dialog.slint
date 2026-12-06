@@ -1,0 +1,78 @@
+import { Pal } from "globals.slint";
+
+// 確認とエラーのダイアログ (元の版の Dialogs.choose / error に当たる)。
+// ウィンドウ全体を覆う膜 (下のものへのクリックを止める) と、その上の箱でできている。
+// 箱はウィンドウの左右の中央、上から 1/3 の高さに置く。キー操作は MainWindow が受けて
+// `selected` を動かし、`answered` を呼ぶ (左右 / Tab で移動、Return と SPC で決定、ESC と C-g で取り消し)。
+export component ModalDialog inherits Rectangle {
+    in property <string> message;
+    in property <string> detail;
+    in property <[string]> buttons;
+    in property <int> selected;
+    callback answered(int);
+
+    background: #00000050;
+
+    // 下のものにクリックを渡さない
+    TouchArea { }
+
+    Rectangle {
+        width: min(480px, root.width - 32px);
+        height: box.preferred-height;
+        x: (root.width - self.width) / 2;
+        y: max(8px, (root.height - self.height) / 3);
+        background: Pal.bar-bg;
+        border-width: 1px;
+        border-color: Pal.border;
+        border-radius: 4px;
+
+        box := VerticalLayout {
+            padding: 20px;
+            padding-top: 16px;
+            padding-bottom: 12px;
+            spacing: 8px;
+
+            Text {
+                text: root.message;
+                color: Pal.bar-fg;
+                font-weight: 700;
+                wrap: word-wrap;
+            }
+
+            if root.detail != "": Text {
+                text: root.detail;
+                color: Pal.bar-fg;
+                wrap: char-wrap;
+            }
+
+            HorizontalLayout {
+                alignment: end;
+                spacing: 8px;
+                padding-top: 8px;
+
+                for label[i] in root.buttons: Rectangle {
+                    min-width: 72px;
+                    preferred-width: btn-text.preferred-width + 24px;
+                    height: 28px;
+                    background: i == root.selected ? Pal.sel-bg : Pal.tab-bg;
+                    border-width: i == root.selected ? 2px : 1px;
+                    border-color: i == root.selected ? Pal.fg : Pal.border;
+                    border-radius: 3px;
+
+                    btn-text := Text {
+                        text: label;
+                        color: Pal.fg;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    TouchArea {
+                        clicked => {
+                            root.answered(i);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
