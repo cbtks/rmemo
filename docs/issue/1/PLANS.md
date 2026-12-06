@@ -896,6 +896,26 @@ plans-exec とサブエージェントは、この節を実装の正とする。
     - 報告は `docs/issue/1/WINDOWS-REPORT.md`。
   - テスト (Linux): memo-core 380 件と rmemo 176 件が PASS。Windows 向けの clippy も通った。
 - 2026-12-07 CI (run 47668180910、`e980682`): ubuntu-latest と windows-latest の両方で成功した。S15 の完了条件のうち、CI の部分を満たした。
+- 2026-12-07 S20: Windows 側の Claude Code が調べた結果 (`docs/issue/1/WINDOWS-REPORT.md`) を取り込んだ。
+  - 取り込み方: `fix/issue1-windows` の 2 つのコミットを cherry-pick した。
+  - W1、W3、W5: Ubuntu 側の修正で、直っていた。
+  - W2:
+    - 本当の原因: muda の `SetMenu` で、クライアント領域が縮む。ところが femtovg の GL の描画面は、古い高さのまま残る。
+    - 直し方: `winos::fit_frame_to_menu` で、窓をメニューバーの高さの分だけ高くする。
+    - 推測で入れた、250ms ごとの補正は外した。
+    - 起動のたびに窓が 20px ずつ縮む不具合も、これで直った。
+  - W4:
+    - 本当の原因: Windows で `show()` を呼び直すこと。`focus_window` (Alt の偽装) ではなかった。
+    - Ubuntu 側の修正で直っていた。IME を許可し直す処理は外した。
+  - 既知の制限 (README に書く):
+    - IME の変換候補の色は、システムに従う。
+    - uxtheme の序数 133 / 135 / 136 と、muda の非公開のメッセージ 201 に頼っている。
+    - W2 の回避は、Slint を更新したときに確かめ直す。
+  - session.json の先頭に BOM があると、壊れたものとして扱う。元の版の storage.py も `json.loads(raw.decode("utf-8"))` で同じ扱いなので、変えない。
+  - 取り込んだあと、Linux の lint で、Windows 以外では使わない `fit_frame_to_menu` が dead_code の警告になった。`cfg_attr` で許可した。
+  - テスト:
+    - Linux: memo-core 380 件と rmemo 176 件が PASS。Windows 向けの clippy も通った。
+    - Windows: Windows 側の実行で、363 件と 175 件が PASS。
 
 ## 改訂履歴
 

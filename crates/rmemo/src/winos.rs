@@ -90,6 +90,7 @@ pub fn apply_chrome(window: &slint::Window, pref: Option<bool>, dark: bool) {
 /// クライアント領域も Slint の頼んだ大きさに戻るので、セッションに保存する大きさも起動のたびに縮まない。
 ///
 /// メニューバーがまだ付いていなければ何もせず false (あとでもう一度呼ぶ)。付いていれば true。
+#[cfg_attr(not(windows), allow(dead_code))] // 呼ぶのは Windows のときだけ
 pub fn fit_frame_to_menu(window: &slint::Window) -> bool {
     #[cfg(windows)]
     {
