@@ -409,7 +409,7 @@ plans-exec とサブエージェントは、この節を実装の正とする。
   - `tests/test_search.py` を移す。
 - 完了条件: `cargo test -p memo-core search` が PASS する。
 
-### S9. memo-core: 文書モデルと編集のコマンド  [~] 実行中
+### S9. memo-core: 文書モデルと編集のコマンド  [x] 完了
 - 担当: general-purpose
 - 依存: S5、S7、S8
 - 対象: `crates/memo-core/src/editor.rs` (必要に応じて分ける)
@@ -663,6 +663,24 @@ plans-exec とサブエージェントは、この節を実装の正とする。
   - `HtmlMode` は storage にある。S10 のプレビューでもこれを使うよう指示した。
   - 配色の表 `Palette` (LIGHT / DARK) は、元の tkui/theme.py から移した。検索で一致した箇所の色と、変換中の文字の色は仮の値で、S11 で調整する。
   - 未知のキー (`remote_last` など) は、次に保存するときに消える。
+- 2026-12-06 S9: 文書モデル `editor.rs` と、その下の `editor/{history,commands,tab,tests}.rs` を作った。
+  - テストは 85 件 PASS。元の test_commands.py のうち、GTK に依存しない関数をほぼすべて移した。test_window.py、test_mouse.py、test_files.py の関係する部分も移した。
+  - 移していないもの:
+    - S11 に回す: 表示行での移動、scroll、IME
+    - S12 に回す: ファイル I/O を伴うもの
+  - 作りの要点:
+    - コマンドは `run_command(name, &CommandCtx) -> Option<Outcome>` で実行する。結果の `Outcome` に、メッセージとクリップボードに入れる文字列を載せて返す。
+    - undo のまとまりは、入れ子にできる。
+    - `modified` は、undo で保存した時点まで戻ると未変更に戻る。
+  - 元の GTK の挙動を確かめずに推測した点。S19 の手動確認で見る:
+    - 複数行を字下げするとき、空行を飛ばす。
+    - undo / redo の後のカーソルの位置。
+    - 選択があるときの C-f / C-b は、端に畳まない。
+    - Backspace で Hangul / Thai の特例を扱わない。
+  - S11 で UI 側が受け持つこと (詳細は `editor.rs` の冒頭の doc コメント):
+    - 表示行での移動の目標の列
+    - 矢印キーなどで動かすときの `move_to`
+    - IME の確定した文字を `type_text` に渡すこと
 
 ## 改訂履歴
 
