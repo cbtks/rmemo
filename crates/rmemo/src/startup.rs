@@ -78,6 +78,7 @@ impl App {
         ui.window().with_winit_window(|w| {
             w.focus_window();
         });
+        crate::winos::raise(ui.window());
         ui.invoke_focus_editor();
     }
 }

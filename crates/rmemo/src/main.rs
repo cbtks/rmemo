@@ -1,6 +1,9 @@
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 mod app;
 mod clipboard;
 mod dialogs;
+mod errlog;
 mod fileops;
 mod fontdlg;
 mod help;
@@ -15,6 +18,7 @@ mod startup;
 mod tabs;
 mod view;
 mod winit_hook;
+mod winos;
 
 #[cfg(test)]
 mod tests;
@@ -37,6 +41,15 @@ use memo_core::storage::Storage;
 slint::include_modules!();
 
 fn main() -> Result<(), slint::PlatformError> {
+    errlog::install_panic_hook();
+    let result = run();
+    if let Err(e) = &result {
+        errlog::write(&format!("[rmemo] 起動に失敗: {e}"));
+    }
+    result
+}
+
+fn run() -> Result<(), slint::PlatformError> {
     let files: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
 
     // 動いている rmemo があれば、ファイル (無ければ「前面に出す」) を渡して終わる。
@@ -45,6 +58,8 @@ fn main() -> Result<(), slint::PlatformError> {
     let mut server = None;
     if config.enabled() {
         let cwd = std::env::current_dir().ok();
+        // Windows: 受け取る側がウィンドウを前面に出せるように許可する
+        winos::allow_set_foreground();
         let msg = instance::build_message(&files, cwd.as_deref());
         match instance::negotiate(&config, &msg, instance::NEGOTIATE_ATTEMPTS) {
             Negotiation::Sent => return Ok(()),
@@ -73,6 +88,12 @@ fn main() -> Result<(), slint::PlatformError> {
         if let Some(s) = server {
             a.start_instance_server(s);
         }
+    }
+    #[cfg(windows)]
+    {
+        // ウィンドウを作ってから、タイトルバーの色を外観に合わせる
+        ui.show()?;
+        app.borrow().apply_title_bars();
     }
     ui.run()
 }

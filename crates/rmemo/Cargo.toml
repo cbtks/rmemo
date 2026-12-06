@@ -20,6 +20,13 @@ rfd = "0.18"
 fontique = "0.12"
 tempfile = "3"
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
 [dev-dependencies]
 i-slint-backend-testing = "=1.19.1"
 

@@ -500,7 +500,7 @@ plans-exec とサブエージェントは、この節を実装の正とする。
   - About を作る。`AboutSlint` を表示する。
 - 完了条件: `cargo test --workspace` が PASS する。メニューのすべての項目から、対応するコマンドを実行できる (結合テストで確かめる)。
 
-### S15. OS ごとの仕上げ  [ ] 未着手
+### S15. OS ごとの仕上げ  [~] 実行中 (実装は済み。CI の確認は S22 の後)
 - 担当: general-purpose
 - 依存: S12、S13、S14
 - 対象: `Makefile`、`data/io.github.cbtks.Rmemo.desktop`、Windows 向けの設定 (`#![windows_subsystem = "windows"]`、エラーログ)
@@ -771,6 +771,17 @@ plans-exec とサブエージェントは、この節を実装の正とする。
     - プレビューは、既定のブラウザで開く。失敗したときのメッセージは「ブラウザを起動できません: …」。
     - フォントの選択は、自前の一覧にした。等幅かどうかは、fontique の monospace の分類で判定する。
     - キーアサインで、今選んでいるものをもう一度選んだ場合は、元の版に合わせた。メッセージを出し、session を保存するが、メニューは作り直さない。
+- 2026-12-06 S15: OS ごとの仕上げを入れた。
+  - 共通:
+    - エラーログ: `<data_dir>/error.log` に書く。両方の OS で使う。200KB を超えたら、後ろの 100KB だけ残す。
+    - `make install` / `make uninstall` を、`PREFIX` をスクラッチパッドに向けて確かめた。`desktop-file-validate` も OK。
+  - Windows 向け (windows-sys を使う):
+    - コンソールを出さない。
+    - 前面に出す処理: 送る側で AllowSetForegroundWindow を呼ぶ。受ける側は SW_RESTORE と、200ms だけ最前面にする方法で前に出す。
+    - タイトルバーを、ダークの外観に合わせて暗くする。
+    - フォントの代わりを順に探す: BIZ UDゴシック → BIZ UDGothic → MS ゴシック → MS Gothic。
+  - CI: desktop-file-utils と、install / uninstall を確かめるステップを加えた。
+  - Windows 向けの `clippy -D warnings` (gnu target) は通った。Windows での実行と CI はまだ確かめていない。S22 で push した後に CI を確かめるまで、このステップは完了にしない。
 
 ## 改訂履歴
 

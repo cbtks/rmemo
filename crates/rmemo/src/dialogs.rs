@@ -145,7 +145,7 @@ impl SlintDialogs {
         };
         // イベントループが無い (起動前など) ときは取り消しとして扱う
         if let Err(e) = slint::spawn_local(fut) {
-            eprintln!("ファイルダイアログを出せません: {e}");
+            crate::errlog::write(&format!("[rmemo] ファイルダイアログを出せません: {e}"));
         }
     }
 }

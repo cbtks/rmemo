@@ -559,13 +559,18 @@ impl App {
             let b = ui.get_m_w();
             (a - b).abs() < 0.5
         };
-        if is_mono(&self.font) {
-            self.font.clone()
-        } else if is_mono("monospace") {
-            "monospace".to_string()
-        } else {
-            self.font.clone()
+        // 選んだ名前 → (既定の Windows フォントなら) 代わりの名前 → 総称 monospace の順に、最初の等幅
+        let mut candidates = vec![self.font.as_str()];
+        if self.font == osdep::WINDOWS_FONT {
+            candidates.extend(osdep::FONT_FALLBACKS);
         }
+        candidates.push("monospace");
+        for c in candidates {
+            if is_mono(c) {
+                return c.to_string();
+            }
+        }
+        self.font.clone()
     }
 
     /// フォントと大きさを画面に反映し、文字幅のキャッシュを捨てる。
@@ -667,6 +672,21 @@ impl App {
             fill_pal(&a.global::<Pal>(), &p);
             a.set_dark(dark);
         }
+        self.apply_title_bars();
+    }
+
+    /// タイトルバーを今の外観に合わせる (Windows だけ。ほかでは何もしない)。
+    pub(crate) fn apply_title_bars(&self) {
+        let dark = self.is_dark();
+        if let Some(ui) = self.ui.upgrade() {
+            crate::winos::set_dark_title(ui.window(), dark);
+        }
+        if let Some(h) = &self.help {
+            crate::winos::set_dark_title(h.window(), dark);
+        }
+        if let Some(a) = &self.about {
+            crate::winos::set_dark_title(a.window(), dark);
+        }
     }
 
     // ---- キー ----
@@ -674,6 +694,9 @@ impl App {
     /// `FocusScope` の `capture-key-pressed` から呼ぶ。処理した (または捨てた) なら true。
     /// false なら Slint の既定の処理 (見えない `TextInput` と IME) に任せる。
     pub fn on_key(&mut self, text: &str, ctrl: bool, alt: bool, shift: bool, meta: bool) -> bool {
+        crate::errlog::key_line(|| {
+            format!("text={text:?} ctrl={ctrl} alt={alt} shift={shift} meta={meta}")
+        });
         let Some(input) = key_input(text, ctrl, alt, shift) else {
             return false;
         };
