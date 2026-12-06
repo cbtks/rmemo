@@ -479,7 +479,7 @@ plans-exec とサブエージェントは、この節を実装の正とする。
   - 元の版の `tests/test_files.py` の主なケースを結合テストにする。例: `session_restore`、`orphan_restored`、`restore_dedupes`、reload 系、`save_changed_overwrite`、`quit_missing`、`close_untitled` 系。
 - 完了条件: `cargo test --workspace` が PASS する。
 
-### S13. UI: インクリメンタルサーチと置換  [ ] 未着手
+### S13. UI: インクリメンタルサーチと置換  [x] 完了
 - 担当: general-purpose
 - 依存: S11
 - 対象: `crates/rmemo/src/isearch_ui.rs`、ミニバッファの `.slint`
@@ -488,7 +488,7 @@ plans-exec とサブエージェントは、この節を実装の正とする。
   - `tests/test_search_ui.py` の主なケースを結合テストにする。
 - 完了条件: `cargo test --workspace` が PASS する。
 
-### S14. UI: メニュー、ヘルプ、フォント、プレビュー、About  [ ] 未着手
+### S14. UI: メニュー、ヘルプ、フォント、プレビュー、About  [~] 実行中
 - 担当: general-purpose
 - 依存: S11、S10
 - 対象: `crates/rmemo/ui/menu.slint` など
@@ -741,6 +741,13 @@ plans-exec とサブエージェントは、この節を実装の正とする。
     - ズームと折り返しを変えたときも、session を保存する。
   - S12 の対象外だが直したもの: storage.rs で、範囲外の `active` を 0 ではなく最後のエントリに丸めるようにした。元の版の期待に合わせたもの。
   - 実機では未確認: rfd のファイルダイアログ (Wayland の portal)、確認ダイアログの見た目、ウィンドウを前面に出す処理。
+- 2026-12-06 S13: インクリメンタルサーチと置換の UI (`isearch_ui.rs`) を作った。
+  - テストは rmemo 126 件が PASS。元の test_search_ui.py の主なケースを、結合テスト 47 件に移した。移していないのは、GTK の delegate に固有の 1 件だけ。
+  - 元の版と変えた点:
+    - フォーカスが外れたことを、Slint の has-focus では判定できない。ウィンドウが非アクティブになっても落ちるため。代わりに、クリック、タブの切り替え、メニューから別のコマンドを実行したときに、検索を終える。
+    - 一致した箇所へのスクロールは、最小限だけ動かす。元の版の scroll_to_mark(0.1) とは違う。
+    - 検索中に C-g を押すと、検索を中断するだけで、リージョンは解除しない。元のコードに合わせた。
+  - 性能: 検索語に大文字が無いとき、ISearch はキーを押すたびに文書全体を小文字にする。10 MB での速さは S17 で測る。
 
 ## 改訂履歴
 

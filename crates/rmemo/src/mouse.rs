@@ -45,6 +45,7 @@ impl App {
         self.tabs[self.cur].ed.primary_press();
         self.echo.clear();
         self.keymap.reset();
+        self.search_focus_lost();
         let Some(pos) = self.pos_from_xy(x, y) else {
             return;
         };
@@ -158,6 +159,7 @@ impl App {
             return;
         }
         self.echo.clear();
+        self.search_focus_lost();
         match self.clipboard.get_text() {
             Ok(Some(text)) => {
                 let o = self.tabs[self.cur].ed.paste_at_click(&text);

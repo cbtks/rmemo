@@ -26,6 +26,7 @@ use slint::{ComponentHandle, ModelRc, VecModel, Weak};
 
 use crate::clipboard::Clipboard;
 use crate::dialogs::Dialogs;
+use crate::isearch_ui::SearchUi;
 use crate::keys::key_input;
 use crate::metrics::Metrics;
 use crate::{MainWindow, Pal, RowData, TabItem};
@@ -198,8 +199,9 @@ pub struct App {
     pub(crate) strip_follow: bool,
     pub(crate) tab_widths: HashMap<String, f32>,
     pub(crate) last_tabs: Vec<(String, u32, bool, usize)>,
-    // ミニバッファ (S13 が使う)
+    // ミニバッファと、それを使う検索・置換 (isearch_ui.rs)
     pub(crate) mb_visible: bool,
+    pub(crate) search: SearchUi,
     // ファイル操作とセッション (fileops.rs、session.rs)
     pub(crate) link: Link,
     pub(crate) dialogs: Rc<dyn Dialogs>,
@@ -271,6 +273,7 @@ impl App {
             tab_widths: HashMap::new(),
             last_tabs: Vec::new(),
             mb_visible: false,
+            search: SearchUi::default(),
             link: link.clone(),
             dialogs: services.dialogs,
             storage: services.storage,
@@ -442,6 +445,8 @@ impl App {
 
     /// キーアサインを切り替える (S14 のメニューが使う)。
     pub fn set_scheme(&mut self, scheme: Scheme) {
+        // 検索・置換の途中でキーの意味を変えない
+        self.abort_search();
         self.keymap.set_scheme(scheme);
         self.save_session_now();
     }
@@ -606,7 +611,7 @@ impl App {
         }
         let key = normalize(input);
         if self.mb_visible {
-            return self.minibuffer_key(&key, input);
+            return self.minibuffer_key(&key, input, text);
         }
         self.echo.clear();
         let res = self.keymap.feed(&key);
@@ -624,25 +629,15 @@ impl App {
         true
     }
 
-    /// ミニバッファを使っているときのキー (S13 が置き換える)。いまは C-g / ESC で閉じるだけで、
-    /// そのほかは入力欄の編集に任せる。
-    pub(crate) fn minibuffer_key(&mut self, key: &str, _input: KeyInput) -> bool {
-        if self.keymap.scheme().minibuffer_keys().cancel.contains(&key) {
-            self.hide_minibuffer();
-            return true;
-        }
-        false
-    }
-
-    fn on_minibuffer_edited(&mut self) {}
-
-    /// ミニバッファを出す。入力欄にフォーカスが移る。
-    #[allow(dead_code)] // S12 / S13 / S14 が使う
+    /// ミニバッファを出す。入力欄にフォーカスが移り、カーソルは文字列の末尾に置く。
     pub fn show_minibuffer(&mut self, label: &str, text: &str) {
         if let Some(ui) = self.ui.upgrade() {
             ui.set_mb_label(label.into());
             ui.set_mb_text(text.into());
+            ui.set_mb_read_only(false);
             ui.set_mb_visible(true);
+            ui.invoke_mb_focus();
+            ui.invoke_mb_set_cursor(text.len() as i32);
         }
         self.mb_visible = true;
     }
@@ -651,6 +646,8 @@ impl App {
     pub fn hide_minibuffer(&mut self) {
         if let Some(ui) = self.ui.upgrade() {
             ui.set_mb_visible(false);
+            ui.set_mb_read_only(false);
+            ui.set_mb_text("".into());
             ui.invoke_focus_editor();
         }
         self.mb_visible = false;
@@ -662,7 +659,7 @@ impl App {
     }
 
     /// キーマップに割り当ての無いキー。既定の編集をする。
-    fn passthrough(&mut self, input: KeyInput, key: &str, text: &str) {
+    pub(crate) fn passthrough(&mut self, input: KeyInput, key: &str, text: &str) {
         if should_swallow(key, input) {
             return;
         }
@@ -862,6 +859,15 @@ impl App {
             self.keymap.reset();
             self.echo.clear();
         }
+        // 検索・置換の途中で (メニューから) ほかのコマンドを実行したら、フォーカスが外れたときと同じに扱う
+        if self.search.active()
+            && !matches!(
+                name,
+                "isearch-forward" | "isearch-backward" | "query-replace" | "keyboard-quit"
+            )
+        {
+            self.search_focus_lost();
+        }
         if name != "kill-line" {
             self.tab_mut().ed.reset_kill_append();
         }
@@ -880,20 +886,27 @@ impl App {
             "zoom-reset" => self.set_zoom(0),
             "toggle-wrap" => self.set_wrap(!self.wrap),
             "keyboard-quit" => {
-                // ミニバッファを使っているなら閉じる (検索の取り消しは S13)
+                // 検索・置換の取り消し → ミニバッファを閉じる → リージョンの解除 の順
+                if self.search.active() {
+                    self.abort_search();
+                    self.refresh(true);
+                    return;
+                }
                 if self.mb_visible {
                     self.hide_minibuffer();
                 }
                 self.run_editor_command(name);
             }
+            "isearch-forward" => self.start_isearch(false),
+            "isearch-backward" => self.start_isearch(true),
+            "query-replace" => self.start_query_replace(),
             "quit" => self.request_quit(),
             "save" => self.cmd_save(),
             "find-file" => self.find_file(),
             "write-file" => self.cmd_write_file(),
             "reload-file" => self.reload_tab(),
             // 後のステップで実装するもの
-            "isearch-forward" | "isearch-backward" | "query-replace" | "preview-markdown"
-            | "help" | "font" => {
+            "preview-markdown" | "help" | "font" => {
                 self.set_echo(format!("{} は未実装です", command_label(name)));
             }
             _ => self.run_editor_command(name),
@@ -1006,6 +1019,8 @@ impl App {
         if let Some(ui) = self.ui.upgrade() {
             ui.invoke_focus_editor();
         }
+        // タブの切り替えや開閉は、入力欄からフォーカスが外れる操作
+        self.search_focus_lost();
     }
 
     // ---- IME ----

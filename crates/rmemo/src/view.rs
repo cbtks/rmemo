@@ -146,6 +146,7 @@ impl App {
             metrics,
             wrap,
             preedit,
+            mb_visible,
             model,
             visible,
             gutter_w,
@@ -169,7 +170,9 @@ impl App {
         let show_hbar = !*wrap && t.max_row_w > tw;
         let nrows = (((vh - if show_hbar { BAR_W } else { 0.0 }) / lh).floor() as usize).max(1);
 
-        let pre = Self::build_pre(t, preedit, opts, &mut w);
+        // ミニバッファの入力欄にフォーカスがあるときの変換中の文字は、入力欄が描く
+        let none = crate::app::Preedit::default();
+        let pre = Self::build_pre(t, if *mb_visible { &none } else { preedit }, opts, &mut w);
 
         // カーソルを見える位置へ
         if ensure {

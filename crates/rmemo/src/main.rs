@@ -2,6 +2,7 @@ mod app;
 mod clipboard;
 mod dialogs;
 mod fileops;
+mod isearch_ui;
 mod keys;
 mod metrics;
 mod mouse;
@@ -15,6 +16,8 @@ mod winit_hook;
 mod tests;
 #[cfg(test)]
 mod tests_files;
+#[cfg(test)]
+mod tests_search;
 
 use std::path::PathBuf;
 

@@ -22,7 +22,7 @@ use crate::tests::{Fixture, setup, setup_in, setup_with};
 
 impl Fixture {
     /// `App` に操作をして、積まれた続きの処理 (ダイアログの答えなど) まで実行する。
-    fn run<R>(&self, op: impl FnOnce(&mut App) -> R) -> R {
+    pub(crate) fn run<R>(&self, op: impl FnOnce(&mut App) -> R) -> R {
         let r = op(&mut self.app.borrow_mut());
         let link = self.app.borrow().link.clone();
         link.pump();
@@ -89,7 +89,7 @@ impl Fixture {
         self.run(|a| a.restore_session())
     }
 
-    fn cmd(&self, name: &str) {
+    pub(crate) fn cmd(&self, name: &str) {
         self.run(|a| a.run_command(name));
     }
 

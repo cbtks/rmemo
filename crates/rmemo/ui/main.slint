@@ -67,11 +67,25 @@ export component MainWindow inherits Window {
     callback tab-wheel <=> tab-bar.wheel;
     callback tab-resized <=> tab-bar.resized;
 
-    // ---- ミニバッファ (S13 が検索と置換に使う。既定では隠す) ----
+    // ---- ミニバッファ (検索と置換が使う。既定では隠す) ----
     in property <bool> mb-visible;
     in property <string> mb-label;
     in-out property <string> mb-text;
+    // 置換の確認中は入力欄を編集できなくする
+    in property <bool> mb-read-only;
+    // 入力欄のカーソルと選択の反対側 (UTF-8 のバイト位置)
+    out property <int> mb-cursor: mb-input.cursor-position-byte-offset;
+    out property <int> mb-anchor: mb-input.anchor-position-byte-offset;
+    // 入力欄が編集されたとき (IME の確定を含む)
     callback mb-edited();
+    // 入力欄にフォーカスを移す
+    public function mb-focus() {
+        mb-input.focus();
+    }
+    // 入力欄のカーソルを pos (UTF-8 のバイト位置) に置く
+    public function mb-set-cursor(pos: int) {
+        mb-input.set-selection-offsets(pos, pos);
+    }
 
     // ---- ステータスバー ----
     in property <string> echo;
@@ -258,8 +272,10 @@ export component MainWindow inherits Window {
                     vertical-stretch: 1;
                 }
 
-                if root.mb-visible: Rectangle {
-                    height: 28px;
+                // 常に置き、visible と高さで出し入れする (中の入力欄を public function から操作するため)
+                Rectangle {
+                    visible: root.mb-visible;
+                    height: root.mb-visible ? 28px : 0px;
                     background: Pal.bar-bg;
 
                     HorizontalLayout {
@@ -277,17 +293,15 @@ export component MainWindow inherits Window {
                             border-width: 1px;
                             border-color: Pal.border;
 
-                            TextInput {
+                            mb-input := TextInput {
                                 x: 4px;
                                 width: parent.width - 8px;
                                 text <=> root.mb-text;
                                 color: Pal.fg;
                                 single-line: true;
                                 wrap: no-wrap;
+                                read-only: root.mb-read-only;
                                 vertical-alignment: center;
-                                init => {
-                                    self.focus();
-                                }
                                 edited => {
                                     root.mb-edited();
                                 }
