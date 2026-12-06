@@ -1364,4 +1364,39 @@ mod tests {
             }
         }
     }
+
+    /// README.md のキー表が、この表 (`EMACS_BINDINGS` / `WINDOWS_BINDINGS`) と順序も含めて一致する。
+    /// 表は「### Emacs 風 (既定)」「### Windows 風」の見出しの下にある `| キー | コマンド | 動作 |` の行。
+    #[test]
+    fn readme_key_tables_match_keymap() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../README.md");
+        let readme = std::fs::read_to_string(path).expect("README.md");
+        for (heading, scheme) in [
+            ("### Emacs 風", Scheme::Emacs),
+            ("### Windows 風", Scheme::Windows),
+        ] {
+            let section = readme
+                .split(heading)
+                .nth(1)
+                .unwrap_or_else(|| panic!("README.md に {heading} が無い"))
+                .split("\n#")
+                .next()
+                .unwrap();
+            let rows: Vec<(String, String, String)> = section
+                .lines()
+                .filter(|l| l.starts_with("| ") && !l.starts_with("| キー"))
+                .map(|l| {
+                    let c: Vec<&str> = l.trim_matches('|').split('|').map(str::trim).collect();
+                    assert_eq!(c.len(), 3, "{l}");
+                    (c[0].to_string(), c[1].to_string(), c[2].to_string())
+                })
+                .collect();
+            let want: Vec<(String, String, String)> = scheme
+                .bindings()
+                .iter()
+                .map(|(k, c)| (k.to_string(), c.to_string(), command_label(c).to_string()))
+                .collect();
+            assert_eq!(rows, want, "README.md の {heading} の表が keymap と違う");
+        }
+    }
 }
