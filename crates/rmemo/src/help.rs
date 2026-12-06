@@ -33,7 +33,7 @@ impl App {
             w.set_body(text.into());
             self.fill_sub_window_pal();
             let _ = w.show();
-            crate::winos::set_dark_title(w.window(), self.is_dark());
+            self.apply_chrome(w.window());
         }
     }
 
@@ -63,7 +63,7 @@ impl App {
         self.fill_sub_window_pal();
         if let Some(w) = &self.about {
             let _ = w.show();
-            crate::winos::set_dark_title(w.window(), self.is_dark());
+            self.apply_chrome(w.window());
         }
     }
 

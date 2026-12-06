@@ -86,6 +86,9 @@ pub struct Palette {
     pub search_hit_bg: Rgb,
     /// 変換中の文字 (preedit) の背景。元の表には無い。Slint 版で追加した。
     pub preedit_bg: Rgb,
+    /// 変換中の今の文節の背景。元の表には無い。ライトは選択色と同じ。ダークは選択色だと
+    /// 変換中の下地と見分けにくいので、明るい青にする。
+    pub clause_bg: Rgb,
 }
 
 /// ライトの配色。
@@ -113,6 +116,7 @@ pub const LIGHT: Palette = Palette {
     close_hot_bg: 0xd0d0d0,
     search_hit_bg: 0xffe58f,
     preedit_bg: 0xfff3b0,
+    clause_bg: 0xb5d5ff,
 };
 
 /// ダークの配色。
@@ -139,7 +143,8 @@ pub const DARK: Palette = Palette {
     close_hot_fg: 0xffffff,
     close_hot_bg: 0x4a4a4a,
     search_hit_bg: 0x613214,
-    preedit_bg: 0x4a4528,
+    preedit_bg: 0x3c3c2c,
+    clause_bg: 0x3f78b8,
 };
 
 /// 暗いか明るいかに応じた配色。
@@ -183,5 +188,16 @@ mod tests {
         assert_eq!(DARK.sel_bg, 0x264f78);
         assert_ne!(LIGHT.search_hit_bg, LIGHT.sel_bg);
         assert_ne!(DARK.search_hit_bg, DARK.sel_bg);
+        // 変換中の下地と今の文節は見分けられる (ダークは差を大きくしてある)
+        assert_eq!(LIGHT.clause_bg, LIGHT.sel_bg);
+        assert_ne!(DARK.clause_bg, DARK.preedit_bg);
+        assert_ne!(DARK.clause_bg, DARK.sel_bg);
+        assert!(lum(DARK.clause_bg).abs_diff(lum(DARK.preedit_bg)) >= 40);
+    }
+
+    /// 簡易の明るさ (0..=255)。
+    fn lum(c: Rgb) -> u32 {
+        let (r, g, b) = ((c >> 16) & 255, (c >> 8) & 255, c & 255);
+        (r * 30 + g * 59 + b * 11) / 100
     }
 }

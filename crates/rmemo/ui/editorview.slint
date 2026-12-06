@@ -96,7 +96,7 @@ export component EditorView inherits Rectangle {
         Rectangle {
             x: root.gutter-w + root.pad + row.cl-x - root.hscroll;
             width: row.cl-w;
-            background: Pal.sel-bg;
+            background: Pal.clause-bg;
         }
 
         Rectangle {
@@ -162,7 +162,9 @@ export component EditorView inherits Rectangle {
         y: root.ti-y;
         width: 4000px;
         height: root.lh;
-        text-cursor-width: 0px;
+        // 幅 0 だと IME に渡すキャレットの矩形が空になり、MS-IME が候補窓を行の上端に置いて
+        // 変換中の文字を覆う。見えない (color: transparent) ので、幅を持たせておく。
+        text-cursor-width: 2px;
         single-line: true;
         wrap: no-wrap;
         font-family: root.font-name;

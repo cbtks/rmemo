@@ -278,6 +278,7 @@ pub(crate) fn fill_pal(g: &Pal<'_>, p: &Palette) {
     g.set_close_hot_bg(rgb(p.close_hot_bg));
     g.set_hit_bg(rgb(p.search_hit_bg));
     g.set_pre_bg(rgb(p.preedit_bg));
+    g.set_clause_bg(rgb(p.clause_bg));
 }
 
 fn rgb(c: Rgb) -> slint::Color {
@@ -675,18 +676,27 @@ impl App {
         self.apply_title_bars();
     }
 
-    /// タイトルバーを今の外観に合わせる (Windows だけ。ほかでは何もしない)。
+    /// 窓の枠 (タイトルバー、メニュー) を今の外観に合わせる (Windows だけ。ほかでは何もしない)。
     pub(crate) fn apply_title_bars(&self) {
-        let dark = self.is_dark();
         if let Some(ui) = self.ui.upgrade() {
-            crate::winos::set_dark_title(ui.window(), dark);
+            self.apply_chrome(ui.window());
         }
         if let Some(h) = &self.help {
-            crate::winos::set_dark_title(h.window(), dark);
+            self.apply_chrome(h.window());
         }
         if let Some(a) = &self.about {
-            crate::winos::set_dark_title(a.window(), dark);
+            self.apply_chrome(a.window());
         }
+    }
+
+    /// 1 つの窓の枠を今の外観に合わせる。
+    pub(crate) fn apply_chrome(&self, w: &slint::Window) {
+        let pref = match self.appearance {
+            Appearance::System => None,
+            Appearance::Light => Some(false),
+            Appearance::Dark => Some(true),
+        };
+        crate::winos::apply_chrome(w, pref, self.is_dark());
     }
 
     // ---- キー ----

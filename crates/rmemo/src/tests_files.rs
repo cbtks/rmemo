@@ -274,7 +274,12 @@ fn invalid_encoding_error() {
     assert_eq!(errs.len(), 2);
     assert_eq!(
         errs[1],
-        format!("開けません: {}: No such file or directory", none.display())
+        format!(
+            "開けません: {}: {}",
+            none.display(),
+            // OS のエラー文 (Linux は "No such file or directory"、Windows は日本語環境で変わる)
+            crate::fileops::os_msg(&std::fs::read(&none).unwrap_err())
+        )
     );
 }
 
@@ -290,7 +295,11 @@ fn save_untitled_goes_through_dialog() {
     f.dialogs.answer_save(Some(&out));
     f.cmd("save");
     assert_eq!(*f.dialogs.save_names.borrow(), ["hello.txt"]);
-    assert_eq!(fs::read_to_string(&out).unwrap(), "hello\n");
+    let eol = match memo_core::osdep::default_newline_here() {
+        memo_core::textio::Newline::Lf => "\n",
+        memo_core::textio::Newline::Crlf => "\r\n",
+    };
+    assert_eq!(fs::read_to_string(&out).unwrap(), format!("hello{eol}"));
     assert!(!mf.exists());
     assert_eq!(f.cur_untitled(), None);
     assert_eq!(f.ui.get_window_title(), "rmemo — out.txt");

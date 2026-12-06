@@ -92,10 +92,37 @@ fn run() -> Result<(), slint::PlatformError> {
         }
     }
     #[cfg(windows)]
-    {
-        // ウィンドウを作ってから、タイトルバーの色を外観に合わせる
-        ui.show()?;
-        app.borrow().apply_title_bars();
-    }
+    let _size_sync = {
+        // 窓 (HWND) はイベントループが回り出してから作られる。作られたら枠の配色を外観に合わせる
+        // (起動前に呼んでも HWND が無く、強制したライトでもタイトルバーが暗いままになる)。
+        // メニューバーは少し遅れて作られるので、もう一度合わせる。
+        let weak = ui.as_weak();
+        let app2 = app.clone();
+        let _ = slint::spawn_local(async move {
+            use slint::winit_030::WinitWindowAccessor;
+            let Some(ui) = weak.upgrade() else { return };
+            if ui.window().winit_window().await.is_err() {
+                return;
+            }
+            app2.borrow().apply_title_bars();
+            let app3 = app2.clone();
+            slint::Timer::single_shot(std::time::Duration::from_millis(300), move || {
+                app3.borrow().apply_title_bars();
+            });
+        });
+        // 窓の枠の大きさと Slint の大きさがずれたら (W2) 補正する。ずれていなければ何もしない
+        let weak = ui.as_weak();
+        let timer = slint::Timer::default();
+        timer.start(
+            slint::TimerMode::Repeated,
+            std::time::Duration::from_millis(250),
+            move || {
+                if let Some(ui) = weak.upgrade() {
+                    winos::sync_client_size(ui.window());
+                }
+            },
+        );
+        timer
+    };
     ui.run()
 }

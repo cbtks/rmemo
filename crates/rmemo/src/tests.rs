@@ -75,7 +75,7 @@ pub(crate) fn setup_with(
         },
         fonts: Rc::new(|| {
             vec![
-                FontEntry::new("Noto Sans Mono CJK JP", true),
+                FontEntry::new(memo_core::osdep::default_font_here(), true),
                 FontEntry::new("DejaVu Sans Mono", true),
                 FontEntry::new("Alpha Serif", false),
                 FontEntry::new("Zeta Sans", false),
@@ -156,7 +156,12 @@ fn typing_text_appears_in_document_and_status() {
     f.type_str("日本語");
     assert_eq!(f.text(), "abc\n日本語");
     assert_eq!(f.ui.get_pos_text(), "行 2, 列 4");
-    assert_eq!(f.ui.get_newline_text(), "LF");
+    // 新しい文書の改行は OS の既定 (Windows は CRLF)
+    let nl = match memo_core::osdep::default_newline_here() {
+        memo_core::textio::Newline::Lf => "LF",
+        memo_core::textio::Newline::Crlf => "CRLF",
+    };
+    assert_eq!(f.ui.get_newline_text(), nl);
     assert_eq!(f.ui.get_encoding_text(), "UTF-8");
     // 表示用のモデルに、本文の行と行番号が入る
     let rows: Vec<_> = f.ui.get_rows().iter().collect();

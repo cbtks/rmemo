@@ -163,14 +163,33 @@ impl SlintDialogs {
     }
 }
 
+/// ファイルの種類の欄 (名前, 拡張子)。元の Windows 版 (`tkui/filedialog.py` の `TYPE_LABELS`) と同じ
+/// 2 種類で、最初のものが初めに選ばれている。開くは「すべてのファイル」が、保存は「テキスト ファイル」が
+/// 初めの種類 (元の版の `kind`)。拡張子 `*` は「すべて」(Windows では `*.*`、portal と GTK では `*`)。
+pub fn file_filters(save: bool) -> [(&'static str, &'static str); 2] {
+    const TEXT: (&str, &str) = ("テキスト ファイル (*.txt)", "txt");
+    const ALL: (&str, &str) = ("すべてのファイル (*.*)", "*");
+    if save { [TEXT, ALL] } else { [ALL, TEXT] }
+}
+
+fn with_filters(mut dlg: rfd::AsyncFileDialog, save: bool) -> rfd::AsyncFileDialog {
+    for (name, ext) in file_filters(save) {
+        dlg = dlg.add_filter(name, &[ext]);
+    }
+    dlg
+}
+
 impl Dialogs for SlintDialogs {
     fn open_file(&self, cb: PathCb) {
-        let dlg = rfd::AsyncFileDialog::new().set_title("開く");
+        let dlg = with_filters(rfd::AsyncFileDialog::new().set_title("開く"), false);
         self.run_file_dialog(dlg, false, cb);
     }
 
     fn save_file(&self, initial_name: &str, dir: Option<&Path>, cb: PathCb) {
-        let mut dlg = rfd::AsyncFileDialog::new().set_title("名前を付けて保存");
+        let mut dlg = with_filters(
+            rfd::AsyncFileDialog::new().set_title("名前を付けて保存"),
+            true,
+        );
         if !initial_name.is_empty() {
             dlg = dlg.set_file_name(initial_name);
         }
@@ -322,5 +341,16 @@ mod tests {
         let g = got.clone();
         d.save_file("a.txt", None, Box::new(move |p| g.borrow_mut().push(p)));
         assert_eq!(*got.borrow(), vec![None, None]);
+    }
+
+    /// 種類の欄は元の Windows 版と同じ 2 種類。保存は「テキスト」、開くは「すべて」が初め。
+    #[test]
+    fn file_filters_follow_the_original() {
+        let save = file_filters(true);
+        assert_eq!(save[0], ("テキスト ファイル (*.txt)", "txt"));
+        assert_eq!(save[1], ("すべてのファイル (*.*)", "*"));
+        let open = file_filters(false);
+        assert_eq!(open[0], ("すべてのファイル (*.*)", "*"));
+        assert_eq!(open[1], ("テキスト ファイル (*.txt)", "txt"));
     }
 }

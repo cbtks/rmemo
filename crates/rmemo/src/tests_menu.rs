@@ -71,10 +71,36 @@ fn open_md(f: &Fixture, dir: &Path, name: &str, body: &str) -> PathBuf {
     p
 }
 
+/// `file://` の URI を OS のパスに戻す (`path_to_file_uri` の逆。Windows は `file:///C:/...`)。
+fn uri_to_path(url: &str) -> PathBuf {
+    let rest = url.strip_prefix("file://").unwrap();
+    let rest = if cfg!(windows) && rest.as_bytes().get(2) == Some(&b':') {
+        // "/C:/..." の先頭の "/" を外す
+        rest.strip_prefix('/').unwrap_or(rest)
+    } else {
+        rest
+    };
+    let b = rest.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%'
+            && i + 2 < b.len()
+            && let Ok(v) = u8::from_str_radix(&rest[i + 1..i + 3], 16)
+        {
+            out.push(v);
+            i += 3;
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    PathBuf::from(String::from_utf8(out).unwrap())
+}
+
 fn html_of(f: &Fixture, n: usize) -> String {
     let url = f.opened.borrow()[n].clone();
-    let p = url.strip_prefix("file://").unwrap();
-    fs::read_to_string(p).unwrap()
+    fs::read_to_string(uri_to_path(&url)).unwrap()
 }
 
 // ---- ラベル ----
@@ -527,7 +553,7 @@ fn font_dialog_lists_default_then_mono_then_others() {
     assert_eq!(
         shown(&f),
         [
-            "Noto Sans Mono CJK JP",
+            memo_core::osdep::default_font_here(),
             "DejaVu Sans Mono",
             "Alpha Serif",
             "Zeta Sans"
@@ -535,7 +561,10 @@ fn font_dialog_lists_default_then_mono_then_others() {
     );
     // 今のフォント (既定) が選ばれていて、見本にも出る
     assert_eq!(f.ui.get_font_sel(), 0);
-    assert_eq!(f.ui.get_font_sample(), "Noto Sans Mono CJK JP");
+    assert_eq!(
+        f.ui.get_font_sample(),
+        memo_core::osdep::default_font_here()
+    );
 }
 
 #[test]
@@ -623,7 +652,7 @@ fn preview_opens_unsaved_content() {
     let html = html_of(&f, 0);
     assert!(html.contains("未保存の編集") && html.contains("見出し"));
     let dir = f.app.borrow().preview_dir.clone().unwrap();
-    assert!(url.contains(dir.to_str().unwrap()));
+    assert!(url.contains(&memo_core::preview::path_to_file_uri(&dir)));
     assert!(
         dir.file_name()
             .unwrap()

@@ -68,17 +68,29 @@ impl App {
     }
 
     /// ウィンドウを前面に出す (最小化を戻して、フォーカスを求める)。Wayland では前面に出せないことがある
-    /// ので、できる範囲の努力。
+    /// ので、できる範囲の努力。Windows は winit の `focus_window` (Alt キーを偽装する) を使わず、
+    /// `winos::raise` だけで前面に出す。
     pub fn raise_window(&self) {
         use slint::ComponentHandle;
-        use slint::winit_030::WinitWindowAccessor;
         let Some(ui) = self.ui.upgrade() else { return };
         ui.window().set_minimized(false);
-        let _ = ui.show();
-        ui.window().with_winit_window(|w| {
-            w.focus_window();
-        });
+        #[cfg(not(windows))]
+        {
+            use slint::winit_030::WinitWindowAccessor;
+            let _ = ui.show();
+            ui.window().with_winit_window(|w| {
+                w.focus_window();
+            });
+        }
         crate::winos::raise(ui.window());
         ui.invoke_focus_editor();
+        // 活性化のメッセージが処理されたあとで、IME と窓の大きさを確かめる
+        let weak = ui.as_weak();
+        slint::Timer::single_shot(Duration::from_millis(100), move || {
+            if let Some(ui) = weak.upgrade() {
+                crate::winos::reassert_ime(ui.window());
+                crate::winos::sync_client_size(ui.window());
+            }
+        });
     }
 }
