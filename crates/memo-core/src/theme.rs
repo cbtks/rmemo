@@ -112,7 +112,7 @@ pub const LIGHT: Palette = Palette {
     close_hot_fg: 0x1e1e1e,
     close_hot_bg: 0xd0d0d0,
     search_hit_bg: 0xffe58f,
-    preedit_bg: 0xe8f0ff,
+    preedit_bg: 0xfff3b0,
 };
 
 /// ダークの配色。
@@ -139,7 +139,7 @@ pub const DARK: Palette = Palette {
     close_hot_fg: 0xffffff,
     close_hot_bg: 0x4a4a4a,
     search_hit_bg: 0x613214,
-    preedit_bg: 0x2a3446,
+    preedit_bg: 0x4a4528,
 };
 
 /// 暗いか明るいかに応じた配色。

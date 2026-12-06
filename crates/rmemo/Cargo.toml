@@ -14,5 +14,10 @@ path = "src/main.rs"
 memo-core = { path = "../memo-core" }
 slint = { version = "=1.19.1", features = ["unstable-winit-030"] }
 
+arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"] }
+
+[dev-dependencies]
+i-slint-backend-testing = "=1.19.1"
+
 [build-dependencies]
 slint-build = "=1.19.1"

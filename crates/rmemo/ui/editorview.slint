@@ -1,0 +1,232 @@
+import { RowData, Pal } from "globals.slint";
+import { Scroller } from "scroller.slint";
+
+// 編集領域 (方式 B)。本文は Rust 側が持ち、見えている表示行だけを rows として受け取って描く。
+// 見えない TextInput をキャレットの位置に置き、IME の候補窓がキャレットについてくるようにする。
+export component EditorView inherits Rectangle {
+    in property <[RowData]> rows;
+    in property <string> font-name;
+    in property <length> font-px: 14px;
+    in property <length> lh: 20px;
+    in property <length> gutter-w: 40px;
+    in property <length> pad: 6px;
+    in property <length> hscroll: 0px;
+    in property <length> caret-x: 0px;
+    in property <length> caret-y: 0px;
+    in property <length> ti-x: 0px;
+    in property <length> ti-y: 0px;
+    in property <bool> caret-visible: true;
+    in property <length> bar-w: 12px;
+    in property <float> vpos;
+    in property <float> vsize: 1;
+    in property <float> hpos;
+    in property <float> hsize: 1;
+    // 文字の幅の測定用。Rust が measure-text を設定して m-w / m-h を読む。
+    in property <string> measure-text;
+    out property <length> m-w: measurer.preferred-width;
+    out property <length> m-h: measurer.preferred-height;
+    out property <length> view-w: root.width;
+    out property <length> view-h: root.height;
+
+    // text, ctrl, alt, shift, meta -> 処理した (true) / 見えない TextInput に渡す (false)
+    callback key(string, bool, bool, bool, bool) -> bool;
+    // 見えない TextInput が受け取った文字 (IME の確定を含む)
+    callback typed(string);
+    callback left-pressed(length, length, bool);
+    callback dragged(length, length);
+    callback left-released();
+    callback right-pressed();
+    callback wheel(length, length);
+    callback vscroll-to(float);
+    callback hscroll-to(float);
+    callback vpage(int);
+    callback hpage(int);
+    callback viewport-changed();
+
+    public function focus-input() {
+        ti.focus();
+    }
+
+    background: Pal.bg;
+    clip: true;
+    min-height: 40px;
+    min-width: 100px;
+
+    changed width => {
+        root.viewport-changed();
+    }
+    changed height => {
+        root.viewport-changed();
+    }
+
+    measurer := Text {
+        visible: false;
+        text: root.measure-text;
+        wrap: no-wrap;
+        font-family: root.font-name;
+        font-size: root.font-px;
+    }
+
+    for row[i] in root.rows: Rectangle {
+        x: 0px;
+        y: i * root.lh;
+        width: root.width;
+        height: root.lh;
+        background: row.current ? Pal.ln-cur-bg.with-alpha(0.3) : transparent;
+
+        Rectangle {
+            x: root.gutter-w + root.pad + row.sel-x - root.hscroll;
+            width: row.sel-w;
+            background: Pal.sel-bg;
+        }
+
+        Rectangle {
+            x: root.gutter-w + root.pad + row.hit-x - root.hscroll;
+            width: row.hit-w;
+            background: Pal.hit-bg;
+        }
+
+        // 変換中の文字: 全体は薄い下地と細い下線、今の文節 (届く環境だけ) は選択色の下地と太い下線
+        Rectangle {
+            x: root.gutter-w + root.pad + row.pre-x - root.hscroll;
+            width: row.pre-w;
+            background: Pal.pre-bg;
+        }
+
+        Rectangle {
+            x: root.gutter-w + root.pad + row.cl-x - root.hscroll;
+            width: row.cl-w;
+            background: Pal.sel-bg;
+        }
+
+        Rectangle {
+            x: root.gutter-w + root.pad + row.pre-x - root.hscroll;
+            y: root.lh - 2px;
+            width: row.pre-w;
+            height: 1px;
+            background: Pal.fg;
+        }
+
+        Rectangle {
+            x: root.gutter-w + root.pad + row.cl-x - root.hscroll;
+            y: root.lh - 4px;
+            width: row.cl-w;
+            height: 3px;
+            background: Pal.fg;
+        }
+
+        Text {
+            x: root.gutter-w + root.pad + row.text-x - root.hscroll;
+            y: 0px;
+            text: row.text;
+            color: Pal.fg;
+            wrap: no-wrap;
+            font-family: root.font-name;
+            font-size: root.font-px;
+        }
+
+        // 行番号の領域 (本文の左端にはみ出た文字を隠す)
+        Rectangle {
+            x: 0px;
+            width: root.gutter-w;
+            background: row.current ? Pal.ln-cur-bg : Pal.ln-bg;
+        }
+
+        Text {
+            x: 0px;
+            y: 0px;
+            width: root.gutter-w - root.pad;
+            horizontal-alignment: right;
+            text: row.lineno;
+            color: row.current ? Pal.ln-cur-fg : Pal.ln-fg;
+            wrap: no-wrap;
+            font-family: root.font-name;
+            font-size: root.font-px;
+        }
+    }
+
+    // キャレット
+    Rectangle {
+        visible: root.caret-visible;
+        x: root.caret-x;
+        y: root.caret-y;
+        width: 2px;
+        height: root.lh;
+        background: Pal.cursor;
+    }
+
+    // 見えない入力口。キャレット位置に置く。本文は常に空で、確定した文字だけを typed で Rust に渡す。
+    // 変換中の文字は、Rust 側が winit の Ime::Preedit から受けて、本文の行に差し込んで描く。
+    ti := TextInput {
+        x: root.ti-x;
+        y: root.ti-y;
+        width: 4000px;
+        height: root.lh;
+        text-cursor-width: 0px;
+        single-line: true;
+        wrap: no-wrap;
+        font-family: root.font-name;
+        font-size: root.font-px;
+        color: transparent;
+        selection-background-color: transparent;
+        selection-foreground-color: transparent;
+        edited => {
+            root.typed(self.text);
+            self.text = "";
+        }
+    }
+
+    TouchArea {
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                ti.focus();
+                root.left-pressed(self.mouse-x, self.mouse-y, e.modifiers.shift);
+            } else if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) {
+                ti.focus();
+                root.right-pressed();
+            } else if (e.kind == PointerEventKind.up && e.button == PointerEventButton.left) {
+                root.left-released();
+            }
+        }
+        moved => {
+            if (self.pressed) {
+                root.dragged(self.mouse-x, self.mouse-y);
+            }
+        }
+        scroll-event(e) => {
+            root.wheel(e.delta-x, e.delta-y);
+            accept
+        }
+    }
+
+    Scroller {
+        x: root.width - root.bar-w;
+        y: 0px;
+        width: root.bar-w;
+        height: root.height - (root.hsize < 1 ? root.bar-w : 0px);
+        pos: root.vpos;
+        size: root.vsize;
+        moved(p) => {
+            root.vscroll-to(p);
+        }
+        page(d) => {
+            root.vpage(d);
+        }
+    }
+
+    Scroller {
+        vertical: false;
+        x: root.gutter-w;
+        y: root.height - root.bar-w;
+        width: root.width - root.gutter-w - root.bar-w;
+        height: root.bar-w;
+        pos: root.hpos;
+        size: root.hsize;
+        moved(p) => {
+            root.hscroll-to(p);
+        }
+        page(d) => {
+            root.hpage(d);
+        }
+    }
+}

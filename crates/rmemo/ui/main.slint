@@ -1,5 +1,309 @@
+import { Palette } from "std-widgets.slint";
+import { RowData, TabItem, Pal } from "globals.slint";
+import { EditorView } from "editorview.slint";
+import { TabBar } from "tabbar.slint";
+
+export { RowData, TabItem, Pal }
+
+// 上から、メニューバー、タブの帯、編集領域、ミニバッファ、ステータスバー。
 export component MainWindow inherits Window {
-    title: "rmemo";
+    in property <string> window-title: "rmemo";
+    title: root.window-title;
+    // 固定サイズは使わず、レイアウトから決まる大きさに任せる (推奨は 800x600)。
     preferred-width: 800px;
     preferred-height: 600px;
+
+    // ---- 編集領域 ----
+    in property <[RowData]> rows <=> view.rows;
+    in property <string> font-name <=> view.font-name;
+    in property <length> font-px <=> view.font-px;
+    in property <length> lh <=> view.lh;
+    in property <length> gutter-w <=> view.gutter-w;
+    in property <length> pad <=> view.pad;
+    in property <length> hscroll <=> view.hscroll;
+    in property <length> caret-x <=> view.caret-x;
+    in property <length> caret-y <=> view.caret-y;
+    in property <length> ti-x <=> view.ti-x;
+    in property <length> ti-y <=> view.ti-y;
+    in property <bool> caret-visible <=> view.caret-visible;
+    in property <length> bar-w <=> view.bar-w;
+    in property <float> vpos <=> view.vpos;
+    in property <float> vsize <=> view.vsize;
+    in property <float> hpos <=> view.hpos;
+    in property <float> hsize <=> view.hsize;
+    in property <string> measure-text <=> view.measure-text;
+    out property <length> m-w <=> view.m-w;
+    out property <length> m-h <=> view.m-h;
+    out property <length> view-w <=> view.view-w;
+    out property <length> view-h <=> view.view-h;
+    callback key <=> view.key;
+    callback typed <=> view.typed;
+    callback left-pressed <=> view.left-pressed;
+    callback dragged <=> view.dragged;
+    callback left-released <=> view.left-released;
+    callback right-pressed <=> view.right-pressed;
+    callback wheel <=> view.wheel;
+    callback vscroll-to <=> view.vscroll-to;
+    callback hscroll-to <=> view.hscroll-to;
+    callback vpage <=> view.vpage;
+    callback hpage <=> view.hpage;
+    callback viewport-changed <=> view.viewport-changed;
+
+    // ---- タブの帯 ----
+    in property <[TabItem]> tabs <=> tab-bar.tabs;
+    in property <[TabItem]> all-tabs <=> tab-bar.all-tabs;
+    in property <bool> tabs-overflow <=> tab-bar.overflow;
+    in property <bool> tabs-can-left <=> tab-bar.can-left;
+    in property <bool> tabs-can-right <=> tab-bar.can-right;
+    out property <length> tab-bar-w <=> tab-bar.bar-w;
+    in property <string> tab-measure-text <=> tab-bar.measure-text;
+    out property <length> tab-m-w <=> tab-bar.m-w;
+    callback tab-select <=> tab-bar.select;
+    callback tab-close <=> tab-bar.close;
+    callback tab-new <=> tab-bar.new-tab;
+    callback tab-scroll-left <=> tab-bar.scroll-left;
+    callback tab-scroll-right <=> tab-bar.scroll-right;
+    callback tab-wheel <=> tab-bar.wheel;
+    callback tab-resized <=> tab-bar.resized;
+
+    // ---- ミニバッファ (S13 が検索と置換に使う。既定では隠す) ----
+    in property <bool> mb-visible;
+    in property <string> mb-label;
+    in-out property <string> mb-text;
+    callback mb-edited();
+
+    // ---- ステータスバー ----
+    in property <string> echo;
+    in property <string> pos-text;
+    in property <string> newline-text;
+    in property <string> encoding-text;
+
+    // ---- 外観 ----
+    // システムの外観がダークか。Rust が「システムに合わせる」のときに見る。
+    out property <bool> system-dark: Palette.color-scheme == ColorScheme.dark;
+    callback system-dark-changed();
+    changed system-dark => {
+        root.system-dark-changed();
+    }
+
+    // メニューなどの、キー以外の操作で実行するコマンド (キーマップのコマンド名)
+    callback command(string);
+    // 外観の選択 (0: システムに合わせる、1: ライト、2: ダーク)
+    callback set-appearance(int);
+
+    public function focus-editor() {
+        view.focus-input();
+    }
+
+    // TODO(S14): メニューの項目を元の版の window.py と同じにし、キーを併記する。
+    // いまは、すぐに動く項目だけを置いてある。
+    MenuBar {
+        Menu {
+            title: "ファイル";
+            MenuItem {
+                title: "新しいタブ";
+                activated => {
+                    root.command("new-tab");
+                }
+            }
+
+            MenuItem {
+                title: "タブを閉じる";
+                activated => {
+                    root.command("close-tab");
+                }
+            }
+
+            MenuItem {
+                title: "終了";
+                activated => {
+                    root.command("quit");
+                }
+            }
+        }
+
+        Menu {
+            title: "編集";
+            MenuItem {
+                title: "元に戻す";
+                activated => {
+                    root.command("undo");
+                }
+            }
+
+            MenuItem {
+                title: "やり直し";
+                activated => {
+                    root.command("redo");
+                }
+            }
+
+            MenuItem {
+                title: "すべて選択";
+                activated => {
+                    root.command("select-all");
+                }
+            }
+        }
+
+        Menu {
+            title: "表示";
+            MenuItem {
+                title: "拡大";
+                activated => {
+                    root.command("zoom-in");
+                }
+            }
+
+            MenuItem {
+                title: "縮小";
+                activated => {
+                    root.command("zoom-out");
+                }
+            }
+
+            MenuItem {
+                title: "標準の大きさ";
+                activated => {
+                    root.command("zoom-reset");
+                }
+            }
+
+            MenuItem {
+                title: "右端で折り返す";
+                activated => {
+                    root.command("toggle-wrap");
+                }
+            }
+
+            Menu {
+                title: "外観";
+                MenuItem {
+                    title: "システムに合わせる";
+                    activated => {
+                        root.set-appearance(0);
+                    }
+                }
+
+                MenuItem {
+                    title: "ライト";
+                    activated => {
+                        root.set-appearance(1);
+                    }
+                }
+
+                MenuItem {
+                    title: "ダーク";
+                    activated => {
+                        root.set-appearance(2);
+                    }
+                }
+            }
+        }
+
+        Menu {
+            title: "ヘルプ";
+        }
+    }
+
+    FocusScope {
+        width: root.width;
+        height: root.height;
+
+        capture-key-pressed(event) => {
+            if (root.key(event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift, event.modifiers.meta)) {
+                return accept;
+            }
+            return reject;
+        }
+
+        Rectangle {
+            width: parent.width;
+            height: parent.height;
+            background: Pal.bg;
+
+            VerticalLayout {
+                tab-bar := TabBar { }
+
+                view := EditorView {
+                    vertical-stretch: 1;
+                }
+
+                if root.mb-visible: Rectangle {
+                    height: 28px;
+                    background: Pal.bar-bg;
+
+                    HorizontalLayout {
+                        padding: 4px;
+                        spacing: 8px;
+                        Text {
+                            text: root.mb-label;
+                            color: Pal.bar-fg;
+                            vertical-alignment: center;
+                        }
+
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            background: Pal.entry-bg;
+                            border-width: 1px;
+                            border-color: Pal.border;
+
+                            TextInput {
+                                x: 4px;
+                                width: parent.width - 8px;
+                                text <=> root.mb-text;
+                                color: Pal.fg;
+                                single-line: true;
+                                wrap: no-wrap;
+                                vertical-alignment: center;
+                                init => {
+                                    self.focus();
+                                }
+                                edited => {
+                                    root.mb-edited();
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    height: 24px;
+                    background: Pal.bar-bg;
+
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        spacing: 16px;
+                        Text {
+                            text: root.echo;
+                            color: Pal.bar-fg;
+                            horizontal-stretch: 1;
+                            overflow: elide;
+                            wrap: no-wrap;
+                            vertical-alignment: center;
+                        }
+
+                        Text {
+                            text: root.pos-text;
+                            color: Pal.bar-fg;
+                            vertical-alignment: center;
+                        }
+
+                        Text {
+                            text: root.newline-text;
+                            color: Pal.bar-fg;
+                            vertical-alignment: center;
+                        }
+
+                        Text {
+                            text: root.encoding-text;
+                            color: Pal.bar-fg;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
