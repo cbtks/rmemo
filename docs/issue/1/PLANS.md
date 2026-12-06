@@ -363,7 +363,7 @@ plans-exec とサブエージェントは、この節を実装の正とする。
   - `.gitignore` に `prototypes/` を加える。
 - 完了条件: ローカルで `make lint` と `make test` が通る。`make run` で空のウィンドウが出る。
 
-### S5. memo-core: textio と osdep  [~] 実行中
+### S5. memo-core: textio と osdep  [x] 完了
 - 担当: general-purpose
 - 依存: S4
 - 対象: `crates/memo-core/src/{textio,osdep}.rs`
@@ -646,6 +646,15 @@ plans-exec とサブエージェントは、この節を実装の正とする。
   - 位置は文字単位で、入力は `&str`。
   - QueryReplace は、元の文書を前から 1 回だけ走査するようにした。全体の計算量は O(n)。
   - ropey から `&str` を作る費用をどうするかは、S9 で決める。
+- 2026-12-06 S5: `textio.rs` と `osdep.rs` を移した。
+  - テストは textio 42 件、osdep 14 件が PASS。元の test_textio.py の 38 関数はすべて移した。test_osdep.py は 17 件のうち 12 件を移した。
+    - `system_prefers_dark` は移していない。外観は Slint の Palette で判定するため。
+    - `open_url` はブラウザを起動してしまうので、テストしていない。
+  - 追加した依存: encoding_rs、tempfile、opener。
+  - CP932:
+    - encoding_rs は WHATWG の Shift_JIS なので、Python の cp932 に合わせて補った。¥ と ‾ は `＿` に置き換える。¢ £ ¬ ‖ 〜 と外字 (U+E000〜E757) は、手で書いた対応表で変換する。
+    - Python と違うのは、IBM 拡張の漢字を保存したときのバイト列だけ。Python は 0xED/0xEE 台、こちらは 0xFA 台になる。どちらも読めば同じ文字になる。
+  - OS ごとの関数は、`Os` と `Env` を引数に取る形にし、どちらの OS の動きも Linux 上でテストできるようにした。
 
 ## 改訂履歴
 
