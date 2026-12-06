@@ -835,3 +835,87 @@ fn multi_char_delete_after_next_keeps_query_in_sync() {
     f.ui.invoke_mb_edited();
     assert_eq!(f.app.borrow().search.isearch_query(), "");
 }
+
+impl Fixture {
+    /// 入力欄の [a, b) (バイト位置) を選択する。
+    fn select_entry(&self, a: i32, b: i32) {
+        self.ui.invoke_mb_select(a, b);
+    }
+}
+
+#[test]
+fn isearch_backspace_deletes_entry_selection() {
+    let f = setup();
+    f.doc(TEXT);
+    f.ctrl("s");
+    f.type_q("foo ba");
+    f.select_entry(1, 4); // "oo "
+    f.key(&named(Key::Backspace));
+    assert_eq!(f.entry(), "fba");
+    assert_eq!(f.app.borrow().search.isearch_query(), "fba");
+    assert!(f.active());
+}
+
+#[test]
+fn isearch_delete_key_and_ctrl_h_delete_entry_selection() {
+    let f = setup();
+    f.doc(TEXT);
+    f.ctrl("s");
+    f.type_q("foo ba");
+    f.select_entry(0, 4);
+    f.key(&named(Key::Delete));
+    assert_eq!(f.entry(), "ba");
+    assert_eq!(f.app.borrow().search.isearch_query(), "ba");
+    assert!(f.active());
+    // C-h (Emacs): 選択があれば選択を消す
+    f.type_q("z"); // "zba" (カーソルは 1 の位置)
+    f.select_entry(0, 2);
+    f.ctrl("h");
+    assert_eq!(f.entry(), "a");
+    assert_eq!(f.app.borrow().search.isearch_query(), "a");
+    assert!(f.active());
+}
+
+#[test]
+fn isearch_typing_over_entry_selection_replaces_it() {
+    let f = setup();
+    f.doc(TEXT);
+    f.ctrl("s");
+    f.type_q("foo ba");
+    f.select_entry(4, 6); // "ba"
+    f.type_q("l");
+    assert_eq!(f.entry(), "foo l");
+    assert_eq!(f.app.borrow().search.isearch_query(), "foo l");
+    assert!(f.active());
+}
+
+#[test]
+fn isearch_backspace_without_selection_still_uses_history() {
+    let f = setup();
+    f.doc(TEXT);
+    f.ctrl("s");
+    f.type_q("foo");
+    f.ctrl("s");
+    f.select_entry(3, 3);
+    f.key(&named(Key::Backspace));
+    assert_eq!(f.sel(), Some((0, 3)));
+    assert_eq!(f.entry(), "foo");
+}
+
+#[test]
+fn query_replace_input_backspace_deletes_entry_selection() {
+    let f = setup();
+    f.doc(TEXT);
+    f.ctrl_alt("r");
+    f.type_q("foo bar");
+    f.select_entry(3, 7);
+    f.key(&named(Key::Backspace));
+    assert_eq!(f.entry(), "foo");
+    f.key("\n");
+    f.type_q("xyz!");
+    f.select_entry(1, 4);
+    f.key(&named(Key::Backspace));
+    assert_eq!(f.entry(), "x");
+    f.type_q("q");
+    assert_eq!(f.entry(), "xq");
+}

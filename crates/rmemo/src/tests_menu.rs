@@ -848,3 +848,51 @@ fn menu_survives_session_restore_with_scheme() {
     assert!(titles(&f).contains(&"保存 (C-s)".to_string()));
     assert!(titles(&f).contains(&"● ダーク".to_string()));
 }
+
+#[test]
+fn help_window_scrolls_with_keys_and_wheel() {
+    use slint::platform::{Key, WindowEvent};
+    let f = setup();
+    activate(&f, "help");
+    let h = f.app.borrow().help.as_ref().unwrap().as_weak().unwrap();
+    // 内容より低い窓にする
+    h.window().set_size(slint::LogicalSize::new(400.0, 200.0));
+    let send = |text: &str| {
+        h.window()
+            .dispatch_event(WindowEvent::KeyPressed { text: text.into() });
+        h.window()
+            .dispatch_event(WindowEvent::KeyReleased { text: text.into() });
+    };
+    let k = |k: Key| char::from(k).to_string();
+    assert_eq!(h.get_scroll_y(), 0.0);
+    send(&k(Key::DownArrow));
+    let y1 = h.get_scroll_y();
+    assert!(y1 < 0.0, "↓ で下へ: {y1}");
+    send(&k(Key::PageDown));
+    let y2 = h.get_scroll_y();
+    assert!(y2 < y1, "PageDown: {y2} < {y1}");
+    send(&k(Key::UpArrow));
+    assert!(h.get_scroll_y() > y2);
+    send(&k(Key::End));
+    let end = h.get_scroll_y();
+    assert!(end < y2);
+    send(&k(Key::DownArrow));
+    assert_eq!(h.get_scroll_y(), end, "末尾より先へは行かない");
+    send(&k(Key::Home));
+    assert_eq!(h.get_scroll_y(), 0.0);
+    send(&k(Key::UpArrow));
+    assert_eq!(h.get_scroll_y(), 0.0, "先頭より前へは行かない");
+    // ホイール
+    h.window().dispatch_event(WindowEvent::PointerMoved {
+        position: slint::LogicalPosition::new(100.0, 100.0),
+    });
+    h.window().dispatch_event(WindowEvent::PointerScrolled {
+        position: slint::LogicalPosition::new(100.0, 100.0),
+        delta_x: 0.0,
+        delta_y: -60.0,
+    });
+    assert!(h.get_scroll_y() < 0.0, "ホイールで下へ");
+    // ESC で閉じる
+    send(&k(Key::Escape));
+    assert!(!h.window().is_visible());
+}

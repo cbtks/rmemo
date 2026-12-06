@@ -434,6 +434,16 @@ impl Layout {
     /// 表示行の中で、左端から `x` に一番近い文字の境界。折り返しで終わる行の末尾 (次の表示行の先頭と
     /// 同じ位置) は選ばない。
     pub fn pos_at_x(&self, ed: &Editor, span: &RowSpan, x: f32, w: Width) -> usize {
+        self.pos_at_x_by(ed, span, x, w, true)
+    }
+
+    /// 表示行の x の位置にある文字 (その文字の箱が x を含む) の位置。ダブル / トリプルクリック用。
+    /// 行の右端より右なら、行の末尾の位置 (`pos_at_x` と同じ)。
+    pub fn char_at_x(&self, ed: &Editor, span: &RowSpan, x: f32, w: Width) -> usize {
+        self.pos_at_x_by(ed, span, x, w, false)
+    }
+
+    fn pos_at_x_by(&self, ed: &Editor, span: &RowSpan, x: f32, w: Width, nearest: bool) -> usize {
         let tab = self.opts.tab_px;
         let max = if span.last || span.end <= span.start {
             span.end
@@ -443,7 +453,8 @@ impl Layout {
         let (mut acc, mut p) = (0.0f32, span.start);
         for c in ed.rope().slice(span.start..max).chars() {
             let adv = advance(c, acc, tab, w);
-            if x < acc + adv / 2.0 {
+            let limit = if nearest { acc + adv / 2.0 } else { acc + adv };
+            if x < limit {
                 return p;
             }
             acc += adv;

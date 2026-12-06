@@ -10,12 +10,22 @@ export component HelpWindow inherits Window {
     background: Pal.bg;
 
     in property <string> body;
+    // 縦のスクロール位置 (0 以下)。テスト用
+    out property <length> scroll-y: sv.content-y;
     // 外観がダークか (AboutSlint の絵と合わせる)
     in property <bool> dark;
     callback close-window();
 
     changed dark => {
         Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light;
+    }
+
+    // 1 行の高さ (キーでのスクロール量)。ページは窓の高さから 1 行分を引いた量
+    property <length> line-h: 18px;
+    property <length> page-h: max(root.line-h, sv.visible-height - root.line-h);
+
+    function scroll-by(dy: length) {
+        sv.content-y = clamp(sv.content-y - dy, min(0px, sv.visible-height - sv.content-height), 0px);
     }
 
     FocusScope {
@@ -27,11 +37,38 @@ export component HelpWindow inherits Window {
                 root.close-window();
                 return accept;
             }
+            if (e.text == Key.DownArrow || (e.modifiers.control && e.text == "n")) {
+                root.scroll-by(root.line-h);
+                return accept;
+            }
+            if (e.text == Key.UpArrow || (e.modifiers.control && e.text == "p")) {
+                root.scroll-by(-root.line-h);
+                return accept;
+            }
+            if (e.text == Key.PageDown || e.text == " " || (e.modifiers.control && e.text == "v")) {
+                root.scroll-by(root.page-h);
+                return accept;
+            }
+            if (e.text == Key.PageUp || (e.modifiers.alt && e.text == "v")) {
+                root.scroll-by(-root.page-h);
+                return accept;
+            }
+            if (e.text == Key.Home) {
+                root.scroll-by(-1000000px);
+                return accept;
+            }
+            if (e.text == Key.End) {
+                root.scroll-by(1000000px);
+                return accept;
+            }
             return reject;
         }
 
-        ScrollView {
-            Text {
+        sv := ScrollView {
+            content-width: max(self.visible-width, body-text.preferred-width + 24px);
+            content-height: body-text.preferred-height + 24px;
+
+            body-text := Text {
                 x: 12px;
                 y: 12px;
                 text: root.body;

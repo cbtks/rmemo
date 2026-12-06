@@ -86,6 +86,10 @@ export component MainWindow inherits Window {
         mb-input.focus();
     }
     // 入力欄のカーソルを pos (UTF-8 のバイト位置) に置く
+    public function mb-select(anchor: int, cursor: int) {
+        mb-input.set-selection-offsets(anchor, cursor);
+    }
+
     public function mb-set-cursor(pos: int) {
         mb-input.set-selection-offsets(pos, pos);
     }

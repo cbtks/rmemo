@@ -18,6 +18,15 @@ const MULTI_CLICK_DIST: f32 = 5.0;
 impl App {
     /// 画面の座標 (編集領域の左上から) に一番近い文字の位置。
     fn pos_from_xy(&mut self, x: f32, y: f32) -> Option<usize> {
+        self.pos_from_xy_by(x, y, true)
+    }
+
+    /// 画面の座標の下にある文字の位置 (単語 / 行の選択用。文字の右半分でもその文字)。
+    fn char_from_xy(&mut self, x: f32, y: f32) -> Option<usize> {
+        self.pos_from_xy_by(x, y, false)
+    }
+
+    fn pos_from_xy_by(&mut self, x: f32, y: f32, nearest: bool) -> Option<usize> {
         let lh = self.metrics.lh;
         let gutter = self.gutter_w;
         let App {
@@ -35,7 +44,11 @@ impl App {
         let t = &mut tabs[*cur];
         let px = x - gutter - PAD + t.hscroll;
         let mut w = |c: char| metrics.w(c);
-        Some(t.layout.pos_at_x(&t.ed, &span, px, &mut w))
+        Some(if nearest {
+            t.layout.pos_at_x(&t.ed, &span, px, &mut w)
+        } else {
+            t.layout.char_at_x(&t.ed, &span, px, &mut w)
+        })
     }
 
     pub(crate) fn on_left_pressed(&mut self, x: f32, y: f32, shift: bool) {
@@ -49,6 +62,7 @@ impl App {
         let Some(pos) = self.pos_from_xy(x, y) else {
             return;
         };
+        let cpos = self.char_from_xy(x, y).unwrap_or(pos);
         let now = Instant::now();
         let count = match self.last_click {
             Some((t, lx, ly, n))
@@ -75,12 +89,12 @@ impl App {
                 self.drag = Some(Drag::Char { anchor: pos });
             }
             2 => {
-                let (lo, hi) = selection::word_range(&t.ed, pos);
+                let (lo, hi) = selection::word_range(&t.ed, cpos);
                 t.ed.select_range(lo, hi);
                 self.drag = Some(Drag::Word { lo, hi });
             }
             _ => {
-                let (lo, hi) = selection::line_range(&t.ed, pos);
+                let (lo, hi) = selection::line_range(&t.ed, cpos);
                 t.ed.select_range(lo, hi);
                 self.drag = Some(Drag::Line { lo, hi });
             }
@@ -114,7 +128,15 @@ impl App {
             t.top = t.layout.clamp_top(&t.ed, t.top, nrows, &mut w);
             self.refresh(false);
         }
-        let Some(pos) = self.pos_from_xy(x, y.max(0.0).min(rows_h - 1.0)) else {
+        let (y, nearest) = (
+            y.max(0.0).min(rows_h - 1.0),
+            matches!(drag, Drag::Char { .. }),
+        );
+        let Some(pos) = (if nearest {
+            self.pos_from_xy(x, y)
+        } else {
+            self.char_from_xy(x, y)
+        }) else {
             return;
         };
         let ed = &mut self.tabs[self.cur].ed;

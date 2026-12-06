@@ -246,6 +246,16 @@ impl App {
             self.close_minibuffer();
             return true;
         };
+        // 入力欄に選択があるとき、削除のキーは選択を消す (検索語の末尾の 1 文字ではない)
+        if self.entry_has_selection() && (key == "Delete" || self.is_mb_key(key, |k| k.back)) {
+            if key == "DEL" || key == "Delete" {
+                // Slint の入力欄の既定の処理に任せる (`edited` で検索語に反映される)
+                return false;
+            }
+            self.entry_backspace();
+            self.on_minibuffer_edited();
+            return true;
+        }
         let Some(mut is) = self.search.isearch.take() else {
             return false;
         };
@@ -388,6 +398,13 @@ impl App {
         let needle = std::mem::take(&mut self.search.needle);
         self.qr_start(&needle, &text);
         true
+    }
+
+    /// 入力欄に選択があるか。
+    fn entry_has_selection(&self) -> bool {
+        self.ui
+            .upgrade()
+            .is_some_and(|ui| ui.get_mb_cursor() != ui.get_mb_anchor())
     }
 
     /// 入力欄で BackSpace を押したのと同じ編集をする。

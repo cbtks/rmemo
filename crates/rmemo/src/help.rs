@@ -2,7 +2,8 @@
 //!
 //! - ヘルプ: 読むだけの等幅の文面 (`keymap::help_text`)。開いていれば作り直さず、文面を更新して
 //!   前面に出す。キーアサインを切り替えたら、開いている窓の文面も作り直す。ESC で閉じる。
-//!   大きさは最初 520x600 (論理 px) で、固定しない。
+//!   大きさは最初 520x600 (論理 px) で、固定しない。ホイール、スクロールバー、↑↓ PageUp/PageDown Home/End
+//!   (C-n/C-p、C-v/M-v、空白も) でスクロールできる。
 //! - About: アプリ名、版、ライセンス、`AboutSlint` (Slint の Royalty-free ライセンスの条件)。
 
 use memo_core::keymap::help_text;

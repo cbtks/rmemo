@@ -415,6 +415,44 @@ fn mouse_click_select_copy_and_paste() {
 }
 
 #[test]
+fn double_click_selects_word_under_pointer_glyph() {
+    let f = setup();
+    f.type_str("ひらがなー abc def");
+    let lh = f.ui.get_lh();
+    let x0 = f.ui.get_gutter_w() + f.ui.get_pad();
+    // 文字 i の箱の左端からの割合 frac の x
+    let x_at = |i: usize, frac: f32| {
+        let text: Vec<char> = f.text().chars().collect();
+        let mut a = f.app.borrow_mut();
+        let left: f32 = text[..i].iter().map(|&c| a.metrics.w(c)).sum();
+        x0 + left + a.metrics.w(text[i]) * frac
+    };
+    let dbl = |x: f32| {
+        let mut a = f.app.borrow_mut();
+        // 前のクリックと離れた場所を一度押して、連続クリックの数を 1 に戻す
+        a.on_left_pressed(x + 100.0, lh / 2.0, false);
+        a.on_left_released();
+        a.last_click = None;
+        a.on_left_pressed(x, lh / 2.0, false);
+        a.on_left_released();
+        a.on_left_pressed(x, lh / 2.0, false);
+        a.on_left_released();
+        a.ed().selection()
+    };
+    // 'ー' (5 文字目、index 4) の左半分も右半分も、5 文字の単語
+    assert_eq!(dbl(x_at(4, 0.25)), Some((0, 5)));
+    assert_eq!(dbl(x_at(4, 0.75)), Some((0, 5)));
+    // 空白 (index 5) の左半分も右半分も、空白
+    assert_eq!(dbl(x_at(5, 0.25)), Some((5, 6)));
+    assert_eq!(dbl(x_at(5, 0.75)), Some((5, 6)));
+    // ASCII: 'c' (index 8) の右半分は "abc"
+    assert_eq!(dbl(x_at(8, 0.75)), Some((6, 9)));
+    assert_eq!(dbl(x_at(8, 0.25)), Some((6, 9)));
+    // 行末より右は、最後の単語
+    assert_eq!(dbl(x_at(12, 0.9) + 300.0), Some((10, 13)));
+}
+
+#[test]
 fn appearance_switches_palette() {
     use crate::Pal;
     use memo_core::theme::Appearance;
