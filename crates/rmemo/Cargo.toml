@@ -1,0 +1,18 @@
+[package]
+name = "rmemo"
+description = "Windows メモ帳風のマルチタブ テキストエディタ"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "rmemo"
+path = "src/main.rs"
+
+[dependencies]
+memo-core = { path = "../memo-core" }
+slint = { version = "=1.19.1", features = ["unstable-winit-030"] }
+
+[build-dependencies]
+slint-build = "=1.19.1"

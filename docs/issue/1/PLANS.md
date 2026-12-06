@@ -350,7 +350,7 @@ plans-exec とサブエージェントは、この節を実装の正とする。
 - ⏸ 利用者確認: 比較の表を示し、編集領域の方式を決めてもらう (未決事項 1)。
 - 完了条件: 比較の結果と決定を「方式」と「進捗ログ」に記録してある。試作のディレクトリを削除してある (B は S11 の参考に残し、S11 の完了時に削除する。改訂履歴を参照)。
 
-### S4. ワークスペースの雛形と CI  [ ] 未着手
+### S4. ワークスペースの雛形と CI  [x] 完了
 - 担当: general-purpose
 - 依存: S3
 - 対象: `Cargo.toml`、`crates/memo-core/`、`crates/rmemo/`、`Makefile`、`.github/workflows/ci.yml`、`rust-toolchain.toml` (任意)
@@ -363,7 +363,7 @@ plans-exec とサブエージェントは、この節を実装の正とする。
   - `.gitignore` に `prototypes/` を加える。
 - 完了条件: ローカルで `make lint` と `make test` が通る。`make run` で空のウィンドウが出る。
 
-### S5. memo-core: textio と osdep  [ ] 未着手
+### S5. memo-core: textio と osdep  [~] 実行中
 - 担当: general-purpose
 - 依存: S4
 - 対象: `crates/memo-core/src/{textio,osdep}.rs`
@@ -389,7 +389,7 @@ plans-exec とサブエージェントは、この節を実装の正とする。
   - Python 版が書いた `session.json` を読めることを、テストで確かめる。
 - 完了条件: `cargo test -p memo-core storage theme` が PASS する。
 
-### S7. memo-core: keymap  [ ] 未着手
+### S7. memo-core: keymap  [~] 実行中
 - 担当: general-purpose
 - 依存: S4
 - 対象: `crates/memo-core/src/keymap.rs`
@@ -399,7 +399,7 @@ plans-exec とサブエージェントは、この節を実装の正とする。
   - `tests/test_keymap.py` の表形式のテストを移す。
 - 完了条件: `cargo test -p memo-core keymap` が PASS する。
 
-### S8. memo-core: search  [ ] 未着手
+### S8. memo-core: search  [~] 実行中
 - 担当: general-purpose
 - 依存: S4
 - 対象: `crates/memo-core/src/search.rs`
@@ -628,6 +628,12 @@ plans-exec とサブエージェントは、この節を実装の正とする。
   - (2) 今の文節: fcitx5 が届けるのは `sel(bytes)=Some((n, n))` の 1 点 (今の文節の先頭) だけで、範囲は届かないとログで確定した。対応は、縦線のカーソルを描き、README の制限事項に書くこと。
   - 利用者が方式 B に決めた。引き継ぐことは「方式」に記録した。
   - A は削除した。B は本番の実装の参考にするため、S11 が終わるまで `prototypes/editor-b/` に残す (コミットはしない。S4 で `.gitignore` に入れる)。
+- 2026-12-06 S4: ワークスペースを作った。
+  - 構成: `memo-core` と `rmemo` の 2 つの crate、edition 2024、slint =1.19.1 (`unstable-winit-030` を有効にする)。
+  - あわせて Makefile、`.desktop`、CI (ubuntu-latest と windows-latest) を作り、`.gitignore` に `prototypes/` を加えた。
+  - `make lint` と `make test` が通った (テストは 0 件)。`make install` と `make uninstall` は、`PREFIX` をスクラッチパッドに向けて確かめた。`make run` でウィンドウが出ることは、`timeout 5` で確かめた。
+  - app_id は `slint::set_xdg_app_id("io.github.cbtks.Rmemo")` で設定し、`.desktop` の StartupWMClass もこれに合わせた。Wayland で実際に効いているかは、S19 で目で見て確かめる。
+  - CI の apt パッケージは、実際の runner ではまだ確かめていない。S22 で push した後に確かめる。
 
 ## 改訂履歴
 

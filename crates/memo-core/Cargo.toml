@@ -1,0 +1,9 @@
+[package]
+name = "memo-core"
+description = "rmemo の GUI に依存しないロジック"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
