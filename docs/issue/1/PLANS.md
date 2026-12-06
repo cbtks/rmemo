@@ -389,7 +389,7 @@ plans-exec とサブエージェントは、この節を実装の正とする。
   - Python 版が書いた `session.json` を読めることを、テストで確かめる。
 - 完了条件: `cargo test -p memo-core storage theme` が PASS する。
 
-### S7. memo-core: keymap  [~] 実行中
+### S7. memo-core: keymap  [x] 完了
 - 担当: general-purpose
 - 依存: S4
 - 対象: `crates/memo-core/src/keymap.rs`
@@ -399,7 +399,7 @@ plans-exec とサブエージェントは、この節を実装の正とする。
   - `tests/test_keymap.py` の表形式のテストを移す。
 - 完了条件: `cargo test -p memo-core keymap` が PASS する。
 
-### S8. memo-core: search  [~] 実行中
+### S8. memo-core: search  [x] 完了
 - 担当: general-purpose
 - 依存: S4
 - 対象: `crates/memo-core/src/search.rs`
@@ -634,6 +634,18 @@ plans-exec とサブエージェントは、この節を実装の正とする。
   - `make lint` と `make test` が通った (テストは 0 件)。`make install` と `make uninstall` は、`PREFIX` をスクラッチパッドに向けて確かめた。`make run` でウィンドウが出ることは、`timeout 5` で確かめた。
   - app_id は `slint::set_xdg_app_id("io.github.cbtks.Rmemo")` で設定し、`.desktop` の StartupWMClass もこれに合わせた。Wayland で実際に効いているかは、S19 で目で見て確かめる。
   - CI の apt パッケージは、実際の runner ではまだ確かめていない。S22 で push した後に確かめる。
+- 2026-12-06 S7: `keymap.rs` を移した。
+  - テストは 42 件 PASS。元の test_keymap.py の 47 関数をすべて対応させ、`normalize` のケースを 10 件追加した。
+  - 入力は `KeyInput { key: Key::Char | Named | Modifier, ctrl, alt, shift }` で受ける。
+  - キーアサインは enum `Scheme` で持つ。S6 で JSON の文字列から作るときは、`normalize_scheme` と `as_str` を使う。
+  - `should_swallow` (割り当ての無い Ctrl / Alt + 文字は入力しない) を、両方の OS で使う形で移した。C-c の例外が意味を持つのは Emacs 配置だけ。
+  - `COMMAND_LABELS` と `help_text` も keymap に置いた。
+  - S11 で Slint の KeyEvent を変換するときの注意は、`keymap.rs` の冒頭の doc コメントに書いた。
+- 2026-12-06 S8: `search.rs` を移した。
+  - テストは 28 件 PASS。元の 22 件を 1 対 1 で移し、6 件を追加した。追加したのは İ などの文字、100 万字の文書での置換、プロンプトとメッセージ。
+  - 位置は文字単位で、入力は `&str`。
+  - QueryReplace は、元の文書を前から 1 回だけ走査するようにした。全体の計算量は O(n)。
+  - ropey から `&str` を作る費用をどうするかは、S9 で決める。
 
 ## 改訂履歴
 
