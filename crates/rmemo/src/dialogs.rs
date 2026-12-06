@@ -135,17 +135,30 @@ impl SlintDialogs {
 
     fn run_file_dialog(&self, dlg: rfd::AsyncFileDialog, save: bool, cb: PathCb) {
         let dlg = self.with_parent(dlg);
+        // spawn_local が失敗しても cb を取り戻して None で呼べるよう、共有の入れ物に入れる
+        let slot: Rc<RefCell<Option<PathCb>>> = Rc::new(RefCell::new(Some(cb)));
+        let in_fut = slot.clone();
         let fut = async move {
             let picked = if save {
                 dlg.save_file().await
             } else {
                 dlg.pick_file().await
             };
-            cb(picked.map(|h| h.path().to_path_buf()));
+            if let Some(cb) = in_fut.borrow_mut().take() {
+                cb(picked.map(|h| h.path().to_path_buf()));
+            }
         };
         // イベントループが無い (起動前など) ときは取り消しとして扱う
         if let Err(e) = slint::spawn_local(fut) {
+            // テストでは実際のデータの場所に書かない
+            #[cfg(not(test))]
             crate::errlog::write(&format!("[rmemo] ファイルダイアログを出せません: {e}"));
+            #[cfg(test)]
+            let _ = e;
+            let cb = slot.borrow_mut().take();
+            if let Some(cb) = cb {
+                cb(None);
+            }
         }
     }
 }
@@ -287,5 +300,27 @@ mod fake {
         fn error(&self, message: &str) {
             self.errors.borrow_mut().push(message.to_string());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// イベントループが無くてダイアログを出せないときも、cb は `None` で必ず呼ばれる
+    /// (終了の流れが `quitting` のまま止まらない)。
+    #[test]
+    fn file_dialog_failure_calls_cb_with_none() {
+        i_slint_backend_testing::init_no_event_loop();
+        let d = SlintDialogs {
+            ui: Weak::default(),
+            state: Rc::new(RefCell::new(State::default())),
+        };
+        let got: Rc<RefCell<Vec<Option<PathBuf>>>> = Rc::default();
+        let g = got.clone();
+        d.open_file(Box::new(move |p| g.borrow_mut().push(p)));
+        let g = got.clone();
+        d.save_file("a.txt", None, Box::new(move |p| g.borrow_mut().push(p)));
+        assert_eq!(*got.borrow(), vec![None, None]);
     }
 }

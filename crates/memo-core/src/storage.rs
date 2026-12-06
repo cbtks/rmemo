@@ -213,13 +213,14 @@ impl Session {
         }
 
         let mut s = Session::empty(os);
-        // 不正なタブを捨てるので、active は残ったタブでの番号に直す。
+        // 不正なタブを捨てるので、active は残ったタブでの番号に直す。active のタブ自身が捨てられたら、
+        // 手前の残ったタブにする (元の版は復元のとき、`min(active, 最後)` から手前へ探す)。範囲外の active は最後のタブ。
         let raw_active = obj.get("active").and_then(Value::as_i64);
         for (i, t) in tabs_raw.iter().enumerate() {
             let Some(path) = t.get("path").and_then(Value::as_str) else {
                 continue;
             };
-            if raw_active == Some(i as i64) {
+            if raw_active.is_some_and(|a| i as i64 <= a) {
                 s.active = s.tabs.len();
             }
             s.tabs.push(TabEntry {
@@ -230,10 +231,6 @@ impl Session {
                     .and_then(Value::as_i64)
                     .map_or(0, |c| c.max(0) as usize),
             });
-        }
-        // 範囲外の active は最後のエントリに丸める (元の版は復元のとき、`min(active, 最後)` から手前へ探す)
-        if raw_active.is_some_and(|a| a >= tabs_raw.len() as i64) {
-            s.active = s.tabs.len().saturating_sub(1);
         }
         if let Some(w) = obj.get("window") {
             for (key, slot) in [("width", &mut s.width), ("height", &mut s.height)] {
@@ -391,8 +388,9 @@ impl Storage {
     }
 }
 
+/// 自分だけが読み書きできるディレクトリを作る (unix では 0700。Windows ではユーザーごとの場所なのでそのまま)。
 #[cfg(unix)]
-fn create_private_dir(d: &Path) -> io::Result<()> {
+pub fn create_private_dir(d: &Path) -> io::Result<()> {
     use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
     fs::DirBuilder::new()
         .recursive(true)
@@ -402,7 +400,7 @@ fn create_private_dir(d: &Path) -> io::Result<()> {
 }
 
 #[cfg(not(unix))]
-fn create_private_dir(d: &Path) -> io::Result<()> {
+pub fn create_private_dir(d: &Path) -> io::Result<()> {
     fs::create_dir_all(d)
 }
 
@@ -758,6 +756,17 @@ mod tests {
             &json!({"tabs": [{"path": "/a"}, {"path": "/b"}], "active": 5}),
         );
         assert_eq!(s.load_session().unwrap().active, 1);
+        // active のタブ自身が捨てられたら、手前の残ったタブ。手前に無ければ先頭
+        write_session(
+            &s,
+            &json!({"tabs": [{"path": "/a"}, {"path": "/b"}, {"path": 5}, {"path": "/c"}], "active": 2}),
+        );
+        assert_eq!(s.load_session().unwrap().active, 1);
+        write_session(
+            &s,
+            &json!({"tabs": [{"path": 5}, {"path": "/b"}], "active": 0}),
+        );
+        assert_eq!(s.load_session().unwrap().active, 0);
         assert_eq!((d.width, d.height), (800, 600));
         assert!(!d.wrap);
         assert_eq!(d.zoom, 20);

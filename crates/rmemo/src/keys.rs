@@ -165,6 +165,24 @@ mod tests {
         assert_eq!(ki("\u{0}", false, false, false), None);
     }
 
+    /// winit は Ctrl 付きでも、論理キーの文字 (Linux は xkb のキーシム、Windows は Ctrl を除いた文字) を
+    /// Slint に渡す。そのため C-h / C-i / C-m / C-[ は `h` / `i` / `m` / `[` + ctrl で届き、
+    /// `\u{8}` などの制御文字になるのは本物の BackSpace / Tab / Return / Escape キーだけ。
+    /// (Slint の `Key::Backspace` も `\u{8}` なので、制御文字を英字へ直すと C-BackSpace が C-h になってしまう。)
+    #[test]
+    fn ctrl_h_i_m_bracket_stay_letters_and_named_keys_stay_named() {
+        use memo_core::keymap::normalize;
+        let n = |t: &str| normalize(ki(t, true, false, false).unwrap());
+        assert_eq!(n("h"), "C-h");
+        assert_eq!(n("i"), "C-i");
+        assert_eq!(n("m"), "C-m");
+        assert_eq!(n("["), "C-[");
+        assert_eq!(n("\u{8}"), "C-DEL");
+        assert_eq!(n("\t"), "C-TAB");
+        assert_eq!(n("\r"), "C-RET");
+        assert_eq!(n("\u{1b}"), "C-ESC");
+    }
+
     #[test]
     fn normalized_names() {
         use memo_core::keymap::normalize;

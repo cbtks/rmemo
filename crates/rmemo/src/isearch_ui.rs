@@ -228,9 +228,9 @@ impl App {
             .zip(&new_chars)
             .take_while(|(a, b)| a == b)
             .count();
-        for _ in 0..old.len() - n {
-            is.backspace();
-        }
+        // 履歴には next / prev の分も入っているので、1 文字ずつ戻さず、検索語が共通部分になるまで戻す
+        let keep: String = new_chars[..n].iter().collect();
+        is.backspace_to(&keep);
         for &ch in &new_chars[n..] {
             is.add_char(self.tabs[i].ed.text(), ch);
         }

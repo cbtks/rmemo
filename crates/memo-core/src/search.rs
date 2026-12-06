@@ -333,6 +333,14 @@ impl ISearch {
         }
     }
 
+    /// 検索語が `prefix` になるまで、履歴を 1 つずつ戻す (`next` / `prev` の履歴も戻す)。
+    /// 入力欄で複数の文字をまとめて消したときに使う。`prefix` に届かないまま履歴が尽きたら、そこで止める。
+    pub fn backspace_to(&mut self, prefix: &str) {
+        while self.query != prefix && !self.history.is_empty() {
+            self.backspace();
+        }
+    }
+
     /// 検索を取り消す。戻り先のカーソル位置 (開始時の位置) を返す。
     pub fn cancel(&self) -> usize {
         self.origin
@@ -731,6 +739,22 @@ mod tests {
         i.backspace();
         assert!(!i.failing);
         assert_eq!(i.r#match, Some((3, 5)));
+    }
+
+    #[test]
+    fn backspace_to_unwinds_next_entries() {
+        let t = "ab ab";
+        let mut i = typed(t, "ab", 0, false, "");
+        i.next(t);
+        i.backspace_to("");
+        assert_eq!(i.query, "");
+        assert_eq!(i.r#match, None);
+        let mut i = typed(t, "ab", 0, false, "");
+        i.next(t);
+        i.backspace_to("a");
+        assert_eq!(i.query, "a");
+        i.backspace_to("a"); // 既に一致していれば何もしない
+        assert_eq!(i.query, "a");
     }
 
     // test_cancel_returns_origin

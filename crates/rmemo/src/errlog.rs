@@ -51,7 +51,10 @@ pub fn format_lines(stamp: &str, text: &str) -> String {
 /// `path` に追記する。大きすぎれば先に縮める。
 pub fn append_to(path: &Path, line: &str) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
+        // RMEMO_DEBUG=1 では打った文字も書くので、データの場所と同じく自分だけが読めるようにする
+        if !parent.exists() {
+            memo_core::storage::create_private_dir(parent)?;
+        }
     }
     if fs::metadata(path).is_ok_and(|m| m.len() as usize > MAX_BYTES)
         && let Ok(data) = fs::read(path)
@@ -59,10 +62,14 @@ pub fn append_to(path: &Path, line: &str) -> std::io::Result<()> {
     {
         fs::write(path, small)?;
     }
-    let mut f = fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)?;
+    let mut opts = fs::OpenOptions::new();
+    opts.create(true).append(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut f = opts.open(path)?;
     f.write_all(line.as_bytes())
 }
 
@@ -139,5 +146,17 @@ mod tests {
         let after = fs::read_to_string(&p).unwrap();
         assert!(after.len() <= KEEP_BYTES + 20);
         assert!(after.ends_with("T last\n"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn new_log_and_dir_are_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = tempfile::tempdir().unwrap();
+        let p = t.path().join("sub").join(LOG_NAME);
+        append_to(&p, "T one\n").unwrap();
+        let mode = |q: &Path| fs::metadata(q).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&p), 0o600);
+        assert_eq!(mode(p.parent().unwrap()), 0o700);
     }
 }

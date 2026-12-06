@@ -818,3 +818,20 @@ fn large_document_isearch_is_responsive() {
     assert!(t.elapsed().as_secs() < 20, "{:?}", t.elapsed());
     assert_eq!(f.sel().map(|(s, e)| e - s), Some(4));
 }
+
+#[test]
+fn multi_char_delete_after_next_keeps_query_in_sync() {
+    // C-s で次へ進んだ後 (履歴に next の分が入る) に、入力欄で 2 文字まとめて消しても、検索語が食い違わない
+    let f = setup();
+    f.doc(TEXT);
+    f.ctrl("s");
+    f.type_q("foo");
+    f.ctrl("s");
+    f.ui.set_mb_text("f".into());
+    f.ui.invoke_mb_edited();
+    assert_eq!(f.app.borrow().search.isearch_query(), "f");
+    assert_eq!(f.entry(), "f");
+    f.ui.set_mb_text("".into());
+    f.ui.invoke_mb_edited();
+    assert_eq!(f.app.borrow().search.isearch_query(), "");
+}

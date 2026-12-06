@@ -41,6 +41,19 @@ fn joins(run: Class, c: char) -> bool {
     class(c) == run || (c == 'ー' && matches!(run, Class::Hiragana | Class::Katakana))
 }
 
+/// `at` の文字の「種類」。長音符 `ー` は、手前が仮名ならその仮名の種類 (ひらがなの後の `ー` は
+/// ひらがなの単語に入る)。手前が仮名でなければ、`ー` 自身の種類 (カタカナ)。
+fn run_of(ed: &Editor, at: usize) -> Class {
+    let c = ed.rope().char(at);
+    if c == 'ー' && at > 0 {
+        let prev = class(ed.rope().char(at - 1));
+        if matches!(prev, Class::Hiragana | Class::Katakana) {
+            return prev;
+        }
+    }
+    class(c)
+}
+
 /// `pos` の位置にある単語の範囲 (ダブルクリック)。空白や記号は、同じ種類が続く範囲。
 /// 本文の末尾なら直前の文字を見る。改行の上や空の本文では空の範囲。
 pub fn word_range(ed: &Editor, pos: usize) -> (usize, usize) {
@@ -56,7 +69,7 @@ pub fn word_range(ed: &Editor, pos: usize) -> (usize, usize) {
     } else {
         return (pos, pos);
     };
-    let run = class(ed.rope().char(at));
+    let run = run_of(ed, at);
     let (mut s, mut e) = (at, at + 1);
     while s > 0 {
         let c = ed.rope().char(s - 1);
@@ -103,7 +116,7 @@ pub fn word_end(ed: &Editor, pos: usize) -> usize {
     if p >= len {
         return len;
     }
-    let run = class(ed.rope().char(p));
+    let run = run_of(ed, p);
     while p < len && joins(run, ed.rope().char(p)) {
         p += 1;
     }
@@ -119,7 +132,7 @@ pub fn word_start(ed: &Editor, pos: usize) -> usize {
     if p == 0 {
         return 0;
     }
-    let run = class(ed.rope().char(p - 1));
+    let run = run_of(ed, p - 1);
     while p > 0 && joins(run, ed.rope().char(p - 1)) {
         p -= 1;
     }
@@ -151,6 +164,22 @@ mod tests {
         assert_eq!(word_range(&e, 6), (5, 10)); // カタカナー
         assert_eq!(word_range(&e, 11), (10, 14)); // ひらがな
         assert_eq!(word_range(&e, 14), (14, 15)); // 。
+    }
+
+    #[test]
+    fn word_range_long_vowel_mark_after_hiragana() {
+        // ひらがなの後の ー をダブルクリックしても、ひらがなの単語全体
+        let e = d("あいうーえお。");
+        for pos in 0..6 {
+            assert_eq!(word_range(&e, pos), (0, 6), "pos {pos}");
+        }
+        // 手前が仮名でなければ ー 自身の種類 (カタカナ)
+        let e = d("漢ーカ");
+        assert_eq!(word_range(&e, 1), (1, 3));
+        // Ctrl+左 / Ctrl+右 も同じ
+        let e = d("あいうー え");
+        assert_eq!(word_start(&e, 4), 0);
+        assert_eq!(word_end(&e, 3), 4);
     }
 
     #[test]

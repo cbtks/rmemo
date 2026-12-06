@@ -278,6 +278,7 @@ impl Editor {
 
     /// TAB キー (GtkSourceView 5) と同じ。複数行の選択は字下げ、そうでなければ TAB を入れる
     /// (選択は置き換える)。`insert_spaces` なら次のタブ位置まで空白を入れる。
+    /// どちらも最後にリージョンを解除して選択を畳む (元の版も字下げのあとに `deactivate_region` を呼ぶ)。
     pub fn insert_tab(&mut self) -> Outcome {
         let w = self.tab_width.max(1);
         if let Some((s, e)) = self.selection()
