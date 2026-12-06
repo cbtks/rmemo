@@ -500,7 +500,7 @@ plans-exec とサブエージェントは、この節を実装の正とする。
   - About を作る。`AboutSlint` を表示する。
 - 完了条件: `cargo test --workspace` が PASS する。メニューのすべての項目から、対応するコマンドを実行できる (結合テストで確かめる)。
 
-### S15. OS ごとの仕上げ  [~] 実行中 (実装は済み。CI の確認は S22 の後)
+### S15. OS ごとの仕上げ  [x] 完了
 - 担当: general-purpose
 - 依存: S12、S13、S14
 - 対象: `Makefile`、`data/io.github.cbtks.Rmemo.desktop`、Windows 向けの設定 (`#![windows_subsystem = "windows"]`、エラーログ)
@@ -895,6 +895,7 @@ plans-exec とサブエージェントは、この節を実装の正とする。
     - 作業するのは `fix/issue1-windows` ブランチ。
     - 報告は `docs/issue/1/WINDOWS-REPORT.md`。
   - テスト (Linux): memo-core 380 件と rmemo 176 件が PASS。Windows 向けの clippy も通った。
+- 2026-12-07 CI (run 47668180910、`e980682`): ubuntu-latest と windows-latest の両方で成功した。S15 の完了条件のうち、CI の部分を満たした。
 
 ## 改訂履歴
 
