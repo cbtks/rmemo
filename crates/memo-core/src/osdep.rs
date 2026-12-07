@@ -155,6 +155,14 @@ pub fn ssh_dir(_os: Os, env: &Env) -> PathBuf {
     env.home.join(".ssh")
 }
 
+/// ローカルのユーザー名。Python の `getpass.getuser()` と同じく LOGNAME、USER、LNAME、USERNAME の順に見る。
+/// どれも無い (空を含む) と None。
+pub fn local_user(env: &Env) -> Option<String> {
+    ["LOGNAME", "USER", "LNAME", "USERNAME"]
+        .iter()
+        .find_map(|k| env.get(k).filter(|v| !v.is_empty()).map(str::to_owned))
+}
+
 /// ssh-agent のソケット (`SSH_AUTH_SOCK`)。Unix のときだけ意味を持つ。
 /// Windows の名前付きパイプは別の経路で扱うので、ここでは使わない。無ければ (空も) None。
 pub fn ssh_auth_sock(env: &Env) -> Option<PathBuf> {
