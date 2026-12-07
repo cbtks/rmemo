@@ -682,7 +682,7 @@
   - `CLAUDE.md` (モジュールの表、テストで `~/.ssh` に触れないこと、`testkit` の feature)
 - 完了条件: README の記述が実装と一致する。`readme_key_tables_match_keymap` が PASS する。
 
-### S19. Ubuntu での手動の受け入れ確認  [ ] 未着手
+### S19. Ubuntu での手動の受け入れ確認  [~] 実行中
 - 担当: メイン (手順書を作る) と利用者 (確かめる)
 - 依存: S18
 - 作業:
@@ -981,6 +981,7 @@
     - `~/.ssh` と ssh-agent に触れない決まり、`testkit`、`perf_remote` を書いた。
     - russh の版の固定と nodelay の注記、mingw の要件を書いた。
   - `readme_key_tables_match_keymap` が PASS する。
+- 2026-12-08 S19: 手動の確認の手順書 `docs/issue/2/ACCEPTANCE.md` を作った (S20 と共用)。利用者の確認を待つ。
 
 ## 改訂履歴
 
