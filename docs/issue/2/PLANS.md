@@ -671,7 +671,7 @@
     - 一時ファイルの後片付け
 - 完了条件: 未対応の指摘が無い。直した場合は S15 をもう一度実行し、全件 PASS する。
 
-### S18. ドキュメント  [ ] 未着手
+### S18. ドキュメント  [x] 完了
 - 担当: general-purpose
 - 依存: S17
 - 対象:
@@ -971,6 +971,16 @@
   - `suggest_name` の doc コメントを直した。
   - README の指摘 (remote-ssh が無いという記述) は、S18 で直す。
   - テスト: memo-core 625 件、rmemo 316 件 (ignore 5 件) が PASS。リモートのテストは 3 回続けて PASS。`make lint` と、windows-gnu の clippy が通る。
+- 2026-12-08 S18: ドキュメントを更新した。
+  - README:
+    - 「remote-ssh は無い」の記述を直した。
+    - 「リモートのファイル (remote-ssh)」の節を足した。中身は、開く、場所の書き方、~/.ssh/config、認証、ホスト鍵、時間と取り消し、ファイルの扱い、制限。
+    - 「元の memo との違い」を足した。
+  - CLAUDE.md:
+    - モジュールの表を更新した。
+    - `~/.ssh` と ssh-agent に触れない決まり、`testkit`、`perf_remote` を書いた。
+    - russh の版の固定と nodelay の注記、mingw の要件を書いた。
+  - `readme_key_tables_match_keymap` が PASS する。
 
 ## 改訂履歴
 
