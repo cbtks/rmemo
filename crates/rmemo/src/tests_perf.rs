@@ -205,3 +205,88 @@ fn perf_long_line() {
         }
     }
 }
+
+/// リモートの読み込みと保存 (issue #2 の S16)。testkit のサーバー (ループバック) を相手に、20 MB 弱で測る。
+#[test]
+#[ignore]
+fn perf_remote_read_save() {
+    use memo_core::location::RemoteLocation;
+    use memo_core::remote::testkit::SftpEnv;
+    use memo_core::remote::worker::{Job, JobCtx, RemoteWorker, WorkerEvent};
+    use memo_core::remote::{self, RemoteOptions};
+
+    let env = SftpEnv::new();
+    env.trust();
+    let mut o = RemoteOptions::new(
+        memo_core::osdep::Os::current(),
+        env.env().with("USER", "user"),
+    );
+    o.use_agent = false;
+    let mut w = RemoteWorker::spawn(o, None, None);
+    let loc = RemoteLocation::new(
+        Some("user".into()),
+        "127.0.0.1",
+        Some(env.port()),
+        "/home/user/big.txt",
+    )
+    .unwrap();
+    // 20 MB の上限より少し小さく
+    let text = make_text(19 * 1024 * 1024);
+    let bytes = text.len();
+    std::fs::write(env.local_path("/home/user/big.txt"), &text).unwrap();
+
+    let mut run = |job: Job| -> Duration {
+        let t = Instant::now();
+        w.start("perf", Some(loc.clone()), job).unwrap();
+        loop {
+            match w.recv_timeout(Duration::from_secs(120)) {
+                Some(WorkerEvent::Done { result, .. }) => {
+                    let out = result.expect("job");
+                    let r = out
+                        .downcast::<Result<(), memo_core::remote::RemoteError>>()
+                        .expect("type");
+                    r.expect("remote");
+                    return t.elapsed();
+                }
+                Some(_) => continue,
+                None => panic!("時間切れ"),
+            }
+        }
+    };
+    // 接続を先に張っておく (接続の時間は測らない)
+    let l = loc.clone();
+    run(Job::new(move |c: JobCtx| async move {
+        remote::fs::disk_stamp(&c.manager, &l).await.map(|_| ())
+    }));
+
+    println!("{HEADER}");
+    let mut reads = Vec::new();
+    let mut saves = Vec::new();
+    for _ in 0..5 {
+        let l = loc.clone();
+        reads.push(run(Job::new(move |c: JobCtx| async move {
+            remote::fs::read_with_stamp(&c.manager, &l)
+                .await
+                .map(|(d, _)| {
+                    assert!(!d.text.is_empty());
+                })
+        })));
+        let l = loc.clone();
+        let t2 = text.clone();
+        saves.push(run(Job::new(move |c: JobCtx| async move {
+            remote::fs::write_document_with_stamp(
+                &c.manager,
+                &l,
+                &t2,
+                Newline::Lf,
+                false,
+                TextEncoding::Utf8,
+            )
+            .await
+            .map(|_| ())
+        })));
+    }
+    let cond = format!("{:.1} MB、ループバック", bytes as f64 / 1048576.0);
+    report("リモートの読み込み", &cond, reads);
+    report("リモートの保存", &cond, saves);
+}

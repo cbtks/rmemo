@@ -653,8 +653,8 @@
 - 作業: `make lint`、`make test`、`cargo test -p memo-core --features testkit` を実行する。CI の結果を確かめる。
 - 完了条件: すべて PASS し、CI も Ubuntu と Windows の両方で成功する。失敗があれば、原因のステップに戻る。
 
-### S16. 性能の確認  [ ] 未着手
-- 担当: general-purpose
+### S16. 性能の確認  [x] 完了
+- 担当: メイン (計画では general-purpose。小さいので自分で行った)
 - 依存: S15
 - 対象: `rmemo/src/tests_perf.rs` (`#[ignore]`)
 - 作業: testkit のサーバー (ループバック) を相手に、20 MB に近いファイルを読む時間と保存する時間を測る。
@@ -946,6 +946,13 @@
   - テスト: `make test` は memo-core 610 件、rmemo 312 件 (ignore 4 件)。`cargo test -p memo-core --features testkit` は 610 件。
   - 静的確認: `make lint` と、windows-gnu の clippy が通る。
   - CI: 両方の OS で成功した。
+- 2026-12-08 S16: `tests_perf.rs` に `perf_remote_read_save` (`#[ignore]`) を足した。
+  - 測り方: testkit のサーバー (ループバック) を相手に、19.0 MB の UTF-8 の文書で測った。release ビルドで、5 回の中央値と最大を取った。接続の時間は含めない。
+  - 結果:
+    - 読み込み (`read_with_stamp`): 47.0 ms / 50.0 ms
+    - 保存 (`write_document_with_stamp`): 47.5 ms / 49.0 ms
+  - 目安の数秒より十分に速い。実際のネットワークでは、回線の速さに左右される。
+  - 実行のコマンド: `cargo test --release -p rmemo -- --ignored --nocapture --test-threads=1 perf_remote`
 
 ## 改訂履歴
 
