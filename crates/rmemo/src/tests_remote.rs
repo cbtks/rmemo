@@ -5,7 +5,9 @@
 //! 後半は、元の版の `tests/test_tk_remote.py` の、開く、保存、再読み込み、終了、表示のテストの移植。
 //! 元の版が monkeypatch で作った失敗は、サーバーのつまみ (`Knobs::fail_rename` など) で起こす。
 //! 元の版の「ファイルのダイアログ」を通るもの (`find-file` の `open_answer`、`write-file` の
-//! `save_answer` がリモートの場所を返す) は S13 で移す。末尾の「セッションの復元」は S12 の移植。
+//! `save_answer` がリモートの場所を返す) は、末尾の「ファイルのダイアログを通る開く、名前を付けて保存」
+//! (`FakeDialogs::answer_open_doc` / `answer_save_doc`。本物のダイアログは tests_filedialog.rs)。
+//! 「セッションの復元」は S12 の移植。
 
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -967,7 +969,7 @@ fn save_failure_save_locally() {
     r.f.dialogs.answer_save(Some(&dest));
     r.f.dialogs.answer_choose(&[1]); // ローカルに名前を付けて保存
     assert_eq!(r.save(id), vec![true]);
-    // ファイルのダイアログはローカルのタブから始める (S13)
+    // ファイルのダイアログはローカルのタブから始める
     assert_eq!(
         *r.f.dialogs.save_tabs.borrow(),
         vec![Some(memo_core::storage::PlaceTab::Local)]
@@ -2150,4 +2152,237 @@ fn unloaded_tab_is_not_checked_for_external_change_or_autosaved() {
     assert!(!r.busy());
     let plan = r.f.app.borrow_mut().tabs[i].ed.autosave_poll(10_000);
     assert_eq!(plan, AutosavePlan::Nothing);
+}
+
+// ---- ファイルのダイアログを通る開く、名前を付けて保存 (S13b) ----
+
+impl R {
+    /// C-x C-f の続き (ダイアログの答えは `FakeDialogs`)。
+    fn find_file(&self, answer: Option<DocPath>) {
+        self.f.dialogs.answer_open_doc(answer);
+        self.run(|a| a.find_file());
+        self.settle();
+    }
+
+    /// C-x C-w の続き。`done` の引数。
+    fn write_file(&self, id: u64, answer: Option<DocPath>) -> Vec<bool> {
+        self.f.dialogs.answer_save_doc(answer);
+        let res = Flags::default();
+        let r = res.clone();
+        self.run(|a| a.write_file(id, Box::new(move |_, ok| r.borrow_mut().push(ok))));
+        self.settle();
+        res.take()
+    }
+
+    fn cur_id(&self) -> u64 {
+        self.f.app.borrow().tabs[self.f.app.borrow().cur].id
+    }
+}
+
+#[test]
+fn find_file_with_remote_answer_opens_and_replaces_the_blank_tab() {
+    let r = R::key();
+    std::fs::write(r.file("a.txt"), b"\xef\xbb\xbfhello\r\nworld\r\n").unwrap();
+    let loc = r.rloc("a.txt");
+    r.find_file(Some(DocPath::Remote(loc.clone())));
+    assert_eq!(r.f.app.borrow().tab_count(), 1); // 空のタブを置き換える
+    let id = r.cur_id();
+    assert_eq!(r.path(id), Some(DocPath::Remote(loc.clone())));
+    assert_eq!(r.text(id), "hello\nworld\n");
+    assert_eq!(
+        r.with_ed(id, |e| (e.newline, e.bom, e.modified())),
+        (Newline::Crlf, true, false)
+    );
+    assert_eq!(r.echo(), format!("開きました: {}", loc.display_full()));
+    // ダイアログは最後の状態から始める (`FileReq::last` に App の記憶が入る)
+    assert_eq!(r.f.dialogs.open_reqs.borrow().len(), 1);
+    assert!(r.f.dialogs.open_reqs.borrow()[0].link.is_some());
+}
+
+#[test]
+fn find_file_cancelled_does_nothing() {
+    let r = R::key();
+    r.find_file(None);
+    assert_eq!(r.f.app.borrow().tab_count(), 1);
+    assert!(!r.busy() && r.errors().is_empty());
+    let id = r.cur_id();
+    assert_eq!(r.write_file(id, None), vec![false]);
+    assert_eq!(r.path(id), None);
+}
+
+#[test]
+fn find_file_opens_cp932_via_the_dialog() {
+    let r = R::key();
+    std::fs::write(r.file("sjis.txt"), SJIS_BYTES).unwrap();
+    r.find_file(Some(DocPath::Remote(r.rloc("sjis.txt"))));
+    let id = r.cur_id();
+    assert_eq!(r.text(id), "日本語\n二行目\n");
+    assert_eq!(
+        r.with_ed(id, |e| (e.encoding, e.newline, e.bom, e.modified())),
+        (TextEncoding::Cp932, Newline::Lf, false, false)
+    );
+    assert_eq!(
+        r.echo(),
+        format!(
+            "Shift_JIS (CP932) として開きました: {}",
+            r.shown("sjis.txt")
+        )
+    );
+}
+
+#[test]
+fn write_file_to_remote_via_the_dialog_keeps_lf_and_moves_between_local_and_remote() {
+    let d = tempfile::tempdir().unwrap();
+    let r = R::key();
+    let id = r.cur_id();
+    r.set_text(id, "a\nb\n");
+    let target = DocPath::Remote(r.rloc("new.txt"));
+    assert_eq!(r.write_file(id, Some(target.clone())), vec![true]);
+    assert_eq!(std::fs::read(r.file("new.txt")).unwrap(), b"a\nb\n");
+    assert_eq!(
+        r.with_ed(id, |e| (e.newline, e.modified())),
+        (Newline::Lf, false)
+    );
+    assert_eq!(r.path(id), Some(target));
+    // リモートからローカルへ移しても、改行は変えない
+    let dest = d.path().join("moved.txt");
+    assert_eq!(
+        r.write_file(id, Some(DocPath::Local(dest.clone()))),
+        vec![true]
+    );
+    assert_eq!(std::fs::read(&dest).unwrap(), b"a\nb\n");
+    assert_eq!(r.path(id), Some(DocPath::Local(dest)));
+    // ローカルからリモートへも、そのまま
+    assert_eq!(
+        r.write_file(id, Some(DocPath::Remote(r.rloc("again.txt")))),
+        vec![true]
+    );
+    assert_eq!(std::fs::read(r.file("again.txt")).unwrap(), b"a\nb\n");
+    assert!(r.errors().is_empty());
+}
+
+#[test]
+fn write_file_from_cp932_remote_tab_to_remote_writes_utf8() {
+    let r = R::key();
+    std::fs::write(r.file("sjis.txt"), SJIS_BYTES).unwrap();
+    let id = r.open_name("sjis.txt");
+    assert_eq!(r.with_ed(id, |e| e.encoding), TextEncoding::Cp932);
+    r.set_text(id, "日本語\u{1F600}\n");
+    let target = DocPath::Remote(r.rloc("new.txt"));
+    assert_eq!(r.write_file(id, Some(target.clone())), vec![true]);
+    assert_eq!(
+        std::fs::read(r.file("new.txt")).unwrap(),
+        "日本語\u{1F600}\n".as_bytes()
+    );
+    assert_eq!(std::fs::read(r.file("sjis.txt")).unwrap(), SJIS_BYTES); // 元のファイルは変えない
+    assert_eq!(
+        r.with_ed(id, |e| (e.encoding, e.modified())),
+        (TextEncoding::Utf8, false)
+    );
+    assert_eq!(r.path(id), Some(target));
+    assert_eq!(
+        r.echo(),
+        format!("UTF-8 で保存しました: {}", r.shown("new.txt"))
+    );
+}
+
+#[test]
+fn write_file_to_other_location_does_not_check_the_original_for_changes() {
+    let r = R::key();
+    let id = r.opened("a.txt", "one\n");
+    r.set_text(id, "mine\n");
+    r.bump("a.txt", "outside\n");
+    let target = DocPath::Remote(r.rloc("c.txt"));
+    assert_eq!(r.write_file(id, Some(target.clone())), vec![true]);
+    assert!(r.chooses().is_empty());
+    assert_eq!(std::fs::read_to_string(r.file("c.txt")).unwrap(), "mine\n");
+    assert_eq!(
+        std::fs::read_to_string(r.file("a.txt")).unwrap(),
+        "outside\n"
+    );
+    assert_eq!(r.path(id), Some(target));
+    assert_eq!(r.stamp(id), Some(r.real_stamp("c.txt")));
+}
+
+#[test]
+fn write_file_to_the_location_of_another_tab_is_refused() {
+    let r = R::key();
+    r.alias_config();
+    std::fs::write(r.file("a.txt"), "x\n").unwrap();
+    std::fs::write(r.file("b.txt"), "b\n").unwrap();
+    let t1 = r.open(r.named(None, "test", None, "a.txt")).unwrap();
+    let t2 = r.open(r.named(None, "test", None, "b.txt")).unwrap();
+    r.set_text(t2, "changed\n");
+    let target = r.named(Some("user"), "alias", Some(r.env.port()), "a.txt");
+    assert_eq!(
+        r.write_file(t2, Some(DocPath::Remote(target.clone()))),
+        vec![false]
+    );
+    assert_eq!(
+        r.errors().last().unwrap(),
+        &format!("既に別のタブで開いています: {}", target.display_full())
+    );
+    assert_eq!(std::fs::read_to_string(r.file("a.txt")).unwrap(), "x\n");
+    assert!(r.modified(t2) && r.alive(t1));
+}
+
+/// 名前を付けて保存の初めの状態 (元の `fileops.Dialogs.save_file`)。
+#[test]
+fn save_dialog_initial_state_follows_the_tab() {
+    let r = R::key();
+    std::fs::create_dir_all(r.file("sub")).unwrap();
+    std::fs::write(r.file("sub/a.txt"), "a\n").unwrap();
+    let d = tempfile::tempdir().unwrap();
+    let local = d.path().join("l.txt");
+    std::fs::write(&local, "l\n").unwrap();
+    // 名前のあるリモートのタブ: リモートのタブで、そのファイルの親から
+    let rid = r.open_name("sub/a.txt");
+    assert_eq!(r.write_file(rid, None), vec![false]);
+    // 名前のあるローカルのタブ: ローカルのタブで、そのファイルの場所から
+    r.run(|a| a.open_path(&local));
+    let lid = r.cur_id();
+    assert_eq!(r.write_file(lid, None), vec![false]);
+    // 無名のタブ: 最後の状態
+    r.run(|a| a.new_tab());
+    let uid = r.cur_id();
+    assert_eq!(r.write_file(uid, None), vec![false]);
+    let f = &r.f.dialogs;
+    assert_eq!(
+        *f.save_tabs.borrow(),
+        vec![
+            Some(memo_core::storage::PlaceTab::Remote),
+            Some(memo_core::storage::PlaceTab::Local),
+            None
+        ]
+    );
+    let parent = RemoteLocation::new(
+        Some("user".into()),
+        "127.0.0.1",
+        Some(r.env.port()),
+        "/home/user/sub",
+    )
+    .unwrap();
+    assert_eq!(*f.save_remotes.borrow(), vec![Some(parent), None, None]);
+    assert_eq!(
+        *f.save_dirs.borrow(),
+        vec![None, Some(d.path().to_path_buf()), None]
+    );
+    assert_eq!(f.save_names.borrow()[0], "a.txt");
+    assert_eq!(f.save_names.borrow()[1], "l.txt");
+    // 保存の失敗の「ローカルに名前を付けて保存」は、リモートのタブでもローカルのタブから始める
+    r.run(|a| a.select_tab(0));
+    let id = r.cur_id();
+    r.f.dialogs.answer_save_doc(None);
+    r.run(|a| {
+        a.write_file_at(
+            id,
+            Some(memo_core::storage::PlaceTab::Local),
+            Box::new(|_, _| {}),
+        )
+    });
+    assert_eq!(
+        f.save_tabs.borrow().last(),
+        Some(&Some(memo_core::storage::PlaceTab::Local))
+    );
+    assert_eq!(f.save_remotes.borrow().last(), Some(&None));
 }

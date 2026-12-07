@@ -16,7 +16,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use memo_core::editor::{Editor, NOT_LOADED_MSG};
-use memo_core::location::DocPath;
+use memo_core::location::{DocPath, RemoteLocation};
 use memo_core::osdep;
 use memo_core::preview::abspath;
 use memo_core::storage::{PlaceTab, RemoteLast};
@@ -97,6 +97,14 @@ pub fn saved_text(p: &str, replaced: usize, to_utf8: bool) -> String {
 }
 
 /// 名前を付けて保存の初めの名前 (無名タブの見出しから作る)。`windows` なら、ファイル名に使えない
+/// `posixpath.dirname` (リモートの場所の親)。
+fn remote_dirname(p: &str) -> String {
+    match p.rfind('/') {
+        Some(0) | None => "/".to_string(),
+        Some(i) => p[..i].to_string(),
+    }
+}
+
 /// 文字 (`\ / : * ? " < > |` と制御文字) をすべて `_` にする。そうでなければ `/` だけ。
 pub fn suggest_name(title: &str, windows: bool) -> String {
     let t: String = title
@@ -249,10 +257,7 @@ impl App {
     /// 「開く」(C-x C-f)。ファイルのダイアログは、最後の状態 (タブと場所) から始める。
     pub fn find_file(&mut self) {
         let link = self.link();
-        let req = FileReq {
-            last: self.remote_last.clone(),
-            ..FileReq::default()
-        };
+        let req = self.file_req();
         self.dialogs.clone().open_file(
             req,
             Box::new(move |p, last| {
@@ -265,6 +270,16 @@ impl App {
                 }));
             }),
         );
+    }
+
+    /// ファイルのダイアログの要求の土台: 最後の状態、リモートの操作を頼む口、接続先の候補。
+    pub(crate) fn file_req(&self) -> FileReq {
+        FileReq {
+            last: self.remote_last.clone(),
+            link: Some(self.link.clone()),
+            hosts: self.remote.config_hosts(),
+            ..FileReq::default()
+        }
     }
 
     /// ファイルのダイアログが閉じた (決定も取り消しも)。最後の状態を覚え、セッションを保存する。
@@ -434,24 +449,59 @@ impl App {
             self.set_echo(NOT_LOADED_MSG);
             return done(self, false);
         }
-        let (initial, dir, tab) = match &ed.path {
+        // 初めの状態 (元の `Dialogs.save_file`): start_tab があればそのタブ。無ければ、名前のあるタブは
+        // そのファイルのある側 (リモートなら親のディレクトリ)、無名のタブは最後の状態
+        let (initial, mut dir, mut tab, mut remote) = match &ed.path {
             Some(DocPath::Local(p)) => (
                 p.file_name()
                     .map(|n| n.to_string_lossy().into_owned())
                     .unwrap_or_default(),
                 p.parent().map(Path::to_path_buf),
-                start_tab.or(Some(PlaceTab::Local)),
+                None,
+                None,
             ),
-            // リモートのタブは、リモートのタブでそのファイルの親から始める (S13b)。今は最後の状態
-            Some(p @ DocPath::Remote(_)) => (p.file_name(), None, start_tab),
-            None => (suggest_name(&ed.title(), cfg!(windows)), None, start_tab),
+            Some(p @ DocPath::Remote(l)) => (
+                p.file_name(),
+                None,
+                None,
+                RemoteLocation::new(
+                    l.user.clone(),
+                    l.host.clone(),
+                    l.port,
+                    &remote_dirname(&l.path),
+                )
+                .ok(),
+            ),
+            None => (suggest_name(&ed.title(), cfg!(windows)), None, None, None),
         };
+        match &ed.path {
+            Some(DocPath::Local(_)) => {
+                remote = None;
+                if matches!(start_tab, None | Some(PlaceTab::Local)) {
+                    tab = Some(PlaceTab::Local);
+                } else {
+                    dir = None;
+                }
+            }
+            Some(DocPath::Remote(_)) => {
+                if matches!(start_tab, None | Some(PlaceTab::Remote)) {
+                    tab = Some(PlaceTab::Remote);
+                } else {
+                    remote = None;
+                }
+            }
+            None => {}
+        }
+        if start_tab.is_some() {
+            tab = start_tab;
+        }
         let link = self.link();
         let req = FileReq {
             name: initial,
             start_tab: tab,
             start_dir: dir,
-            last: self.remote_last.clone(),
+            start_remote: remote,
+            ..self.file_req()
         };
         self.dialogs.clone().save_file(
             req,

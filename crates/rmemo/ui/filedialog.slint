@@ -1,6 +1,63 @@
 import { Pal } from "globals.slint";
 import { ListView, ComboBox } from "std-widgets.slint";
 
+// 一覧 (ローカルとリモートのタブで同じ作り)。
+component FileRows inherits Rectangle {
+    in property <[string]> rows;
+    in property <int> selected: -1;
+    out property <bool> has-focus: fs.has-focus;
+    callback row-clicked(int);
+    callback row-activated(int);
+
+    public function focus-rows() {
+        fs.focus();
+    }
+    // 選んでいる行が見えるようにスクロールする
+    public function reveal() {
+        if (root.selected >= 0) {
+            if (root.selected * 24px < -list.content-y) {
+                list.content-y = -root.selected * 24px;
+            } else if ((root.selected + 1) * 24px > -list.content-y + list.visible-height) {
+                list.content-y = -((root.selected + 1) * 24px - list.visible-height);
+            }
+        }
+    }
+
+    vertical-stretch: 1;
+    background: Pal.entry-bg;
+    border-width: 1px;
+    border-color: Pal.border;
+
+    fs := FocusScope {
+        list := ListView {
+            for r[i] in root.rows: Rectangle {
+                height: 24px;
+                background: i == root.selected ? Pal.sel-bg : (row-ta.has-hover ? Pal.close-hot-bg : transparent);
+
+                Text {
+                    x: 8px;
+                    width: parent.width - 16px;
+                    text: r;
+                    color: Pal.fg;
+                    overflow: elide;
+                    wrap: no-wrap;
+                    vertical-alignment: center;
+                }
+
+                row-ta := TouchArea {
+                    clicked => {
+                        fs.focus();
+                        root.row-clicked(i);
+                    }
+                    double-clicked => {
+                        root.row-activated(i);
+                    }
+                }
+            }
+        }
+    }
+}
+
 // ファイルを選ぶダイアログ (開く、名前を付けて保存。元の版の `tkui/filedialog.py` に当たる)。
 // ウィンドウ全体を覆う膜の上に箱を置く。「ローカル」と「リモート」のタブを持ち、ファイル名、種類、
 // 状態の表示、ボタンはタブの外 (共通)。状態は Rust (`filedialog.rs`) が持ち、ここは映すだけ。
@@ -23,8 +80,9 @@ export component FileDialog inherits Rectangle {
     in property <[string]> types;
     in-out property <int> type-index: 0;
     in property <string> status;
-    // リモートのタブの中身 (S13b で作るまでの代わりの文)
-    in property <string> remote-note;
+    // リモートのタブ: 接続先の欄と、その候補 (~/.ssh/config の Host)
+    in-out property <string> host;
+    in property <[string]> hosts;
 
     callback tab-clicked(int);
     callback drive-selected(string);
@@ -33,18 +91,38 @@ export component FileDialog inherits Rectangle {
     callback row-activated(int);
     callback name-edited();
     callback dir-edited();
+    callback host-edited();
+    // 接続先の欄の Return、「接続」のボタン
+    callback connect();
+    // 候補から接続先を選んだ
+    callback host-picked(string);
     callback type-selected(string);
     callback accept();
     callback cancel();
 
+    // 入力欄にフォーカスを戻す (リモートのタブで接続先が空なら接続先の欄)
     public function focus-name() {
-        name-input.focus();
+        if (root.tab == 1 && root.host == "") {
+            host-input.focus();
+        } else {
+            name-input.focus();
+        }
     }
-    // Return: 場所の欄なら移動、一覧にフォーカスがあれば選んでいる行を開く、それ以外は決定
+    // Return: 接続先の欄なら接続、場所の欄なら移動、一覧にフォーカスがあれば選んでいる行を開く、それ以外は決定
     public function handle-return() {
-        if (dir-input.has-focus) {
+        if (root.tab == 1) {
+            if (host-input.has-focus) {
+                root.connect();
+            } else if (rdir-input.has-focus) {
+                root.go();
+            } else if (remote-list.has-focus && root.selected >= 0) {
+                root.row-activated(root.selected);
+            } else {
+                root.accept();
+            }
+        } else if (dir-input.has-focus) {
             root.go();
-        } else if (list-fs.has-focus && root.selected >= 0) {
+        } else if (local-list.has-focus && root.selected >= 0) {
             root.row-activated(root.selected);
         } else {
             root.accept();
@@ -52,12 +130,10 @@ export component FileDialog inherits Rectangle {
     }
     // 選んでいる行が見えるようにスクロールする
     public function reveal() {
-        if (root.selected >= 0) {
-            if (root.selected * 24px < -list.content-y) {
-                list.content-y = -root.selected * 24px;
-            } else if ((root.selected + 1) * 24px > -list.content-y + list.visible-height) {
-                list.content-y = -((root.selected + 1) * 24px - list.visible-height);
-            }
+        if (root.tab == 1) {
+            remote-list.reveal();
+        } else {
+            local-list.reveal();
         }
     }
 
@@ -119,7 +195,7 @@ export component FileDialog inherits Rectangle {
                 border-width: 1px;
                 border-color: Pal.border;
 
-                // 入力欄を public function から使うので、条件で作らず、visible で出し入れする
+                // 入力欄を public function から使うので、条件で作らず、visible で出し入れする (リモートのタブも同じ)
                 VerticalLayout {
                     visible: root.tab == 0;
                     padding: 8px;
@@ -200,50 +276,198 @@ export component FileDialog inherits Rectangle {
                         }
                     }
 
-                    Rectangle {
-                        vertical-stretch: 1;
-                        background: Pal.entry-bg;
-                        border-width: 1px;
-                        border-color: Pal.border;
+                    local-list := FileRows {
+                        rows: root.rows;
+                        selected: root.selected;
+                        row-clicked(i) => {
+                            root.row-clicked(i);
+                        }
+                        row-activated(i) => {
+                            root.row-activated(i);
+                        }
+                    }
+                }
 
-                        list-fs := FocusScope {
-                            list := ListView {
-                                for r[i] in root.rows: Rectangle {
-                                    height: 24px;
-                                    background: i == root.selected ? Pal.sel-bg : (row-ta.has-hover ? Pal.close-hot-bg : transparent);
+                VerticalLayout {
+                    visible: root.tab == 1;
+                    padding: 8px;
+                    spacing: 6px;
 
-                                    Text {
-                                        x: 8px;
-                                        width: parent.width - 16px;
-                                        text: r;
-                                        color: Pal.fg;
-                                        overflow: elide;
-                                        wrap: no-wrap;
-                                        vertical-alignment: center;
-                                    }
+                    HorizontalLayout {
+                        spacing: 6px;
 
-                                    row-ta := TouchArea {
-                                        clicked => {
-                                            list-fs.focus();
-                                            root.row-clicked(i);
+                        Text {
+                            text: "接続先";
+                            color: Pal.fg;
+                            vertical-alignment: center;
+                        }
+
+                        Rectangle {
+                            height: 26px;
+                            horizontal-stretch: 1;
+                            background: Pal.entry-bg;
+                            border-width: 1px;
+                            border-color: Pal.border;
+
+                            host-input := TextInput {
+                                x: 4px;
+                                width: parent.width - 32px;
+                                text <=> root.host;
+                                color: Pal.fg;
+                                single-line: true;
+                                wrap: no-wrap;
+                                vertical-alignment: center;
+                                edited => {
+                                    root.host-edited();
+                                }
+                            }
+
+                            // 候補を開く
+                            Rectangle {
+                                x: parent.width - 24px;
+                                width: 24px;
+                                background: host-ta.has-hover ? Pal.close-hot-bg : transparent;
+
+                                Text {
+                                    text: "▼";
+                                    color: Pal.fg;
+                                    font-size: 9px;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+
+                                host-ta := TouchArea {
+                                    clicked => {
+                                        if (root.hosts.length > 0) {
+                                            host-popup.show();
                                         }
-                                        double-clicked => {
-                                            root.row-activated(i);
+                                    }
+                                }
+                            }
+
+                            host-popup := PopupWindow {
+                                x: 0;
+                                y: parent.height;
+                                width: parent.width;
+                                height: min(root.hosts.length * 24px + 2px, 150px);
+
+                                Rectangle {
+                                    background: Pal.entry-bg;
+                                    border-width: 1px;
+                                    border-color: Pal.border;
+
+                                    ListView {
+                                        for h in root.hosts: Rectangle {
+                                            height: 24px;
+                                            background: host-row.has-hover ? Pal.close-hot-bg : transparent;
+
+                                            Text {
+                                                x: 8px;
+                                                width: parent.width - 16px;
+                                                text: h;
+                                                color: Pal.fg;
+                                                overflow: elide;
+                                                wrap: no-wrap;
+                                                vertical-alignment: center;
+                                            }
+
+                                            host-row := TouchArea {
+                                                clicked => {
+                                                    root.host-picked(h);
+                                                }
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
-                    }
-                }
 
-                if root.tab == 1: Text {
-                    x: 12px;
-                    y: 12px;
-                    width: parent.width - 24px;
-                    text: root.remote-note;
-                    color: Pal.fg;
-                    wrap: word-wrap;
+                        Rectangle {
+                            width: 56px;
+                            height: 26px;
+                            background: Pal.tab-bg;
+                            border-width: 1px;
+                            border-color: Pal.border;
+                            border-radius: 3px;
+
+                            Text {
+                                text: "接続";
+                                color: Pal.fg;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+
+                            TouchArea {
+                                clicked => {
+                                    root.connect();
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 6px;
+
+                        Text {
+                            text: "場所";
+                            color: Pal.fg;
+                            vertical-alignment: center;
+                        }
+
+                        Rectangle {
+                            height: 26px;
+                            horizontal-stretch: 1;
+                            background: Pal.entry-bg;
+                            border-width: 1px;
+                            border-color: Pal.border;
+
+                            rdir-input := TextInput {
+                                x: 4px;
+                                width: parent.width - 8px;
+                                text <=> root.dir;
+                                color: Pal.fg;
+                                single-line: true;
+                                wrap: no-wrap;
+                                vertical-alignment: center;
+                                edited => {
+                                    root.dir-edited();
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            width: 56px;
+                            height: 26px;
+                            background: Pal.tab-bg;
+                            border-width: 1px;
+                            border-color: Pal.border;
+                            border-radius: 3px;
+
+                            Text {
+                                text: "移動";
+                                color: Pal.fg;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+
+                            TouchArea {
+                                clicked => {
+                                    root.go();
+                                }
+                            }
+                        }
+                    }
+
+                    remote-list := FileRows {
+                        rows: root.rows;
+                        selected: root.selected;
+                        row-clicked(i) => {
+                            root.row-clicked(i);
+                        }
+                        row-activated(i) => {
+                            root.row-activated(i);
+                        }
+                    }
                 }
             }
 

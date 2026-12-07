@@ -157,7 +157,8 @@ export component MainWindow inherits Window {
     in property <[string]> fd-types;
     in-out property <int> fd-type-index: 0;
     in property <string> fd-status;
-    in property <string> fd-remote-note;
+    in-out property <string> fd-host;
+    in property <[string]> fd-hosts;
     callback fd-tab-clicked(int);
     callback fd-cycle-tab(bool);
     callback fd-drive-selected(string);
@@ -166,6 +167,9 @@ export component MainWindow inherits Window {
     callback fd-row-activated(int);
     callback fd-name-edited();
     callback fd-dir-edited();
+    callback fd-host-edited();
+    callback fd-connect();
+    callback fd-host-picked(string);
     callback fd-type-selected(string);
     callback fd-accept();
     callback fd-cancel();
@@ -546,7 +550,8 @@ export component MainWindow inherits Window {
                 types: root.fd-types;
                 type-index <=> root.fd-type-index;
                 status: root.fd-status;
-                remote-note: root.fd-remote-note;
+                host <=> root.fd-host;
+                hosts: root.fd-hosts;
                 tab-clicked(i) => {
                     root.fd-tab-clicked(i);
                 }
@@ -567,6 +572,15 @@ export component MainWindow inherits Window {
                 }
                 dir-edited => {
                     root.fd-dir-edited();
+                }
+                host-edited => {
+                    root.fd-host-edited();
+                }
+                connect => {
+                    root.fd-connect();
+                }
+                host-picked(v) => {
+                    root.fd-host-picked(v);
                 }
                 type-selected(v) => {
                     root.fd-type-selected(v);

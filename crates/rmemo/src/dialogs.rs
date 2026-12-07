@@ -17,7 +17,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use memo_core::filedialog::Mode;
-use memo_core::location::DocPath;
+use memo_core::location::{DocPath, RemoteLocation};
 use memo_core::osdep::{Env, Os};
 use memo_core::remote::{Secret, SecretKind};
 use memo_core::storage::{PlaceTab, RemoteLast};
@@ -52,6 +52,12 @@ pub struct FileReq {
     pub start_dir: Option<PathBuf>,
     /// 最後の状態 (`session.json` の `remote_last`)。
     pub last: Option<RemoteLast>,
+    /// リモートの初めの場所 (接続先と、そのパスを場所の欄に入れる)。
+    pub start_remote: Option<RemoteLocation>,
+    /// リモートのタブが操作を頼む口 (`App` が渡す)。無ければ、リモートのタブは使えない。
+    pub link: Option<crate::app::Link>,
+    /// 接続先の候補 (`~/.ssh/config` の Host)。
+    pub hosts: Vec<String>,
 }
 /// 認証の入力の答え。取り消しは `None`。
 pub type SecretCb = Box<dyn FnOnce(Option<Secret>)>;
@@ -143,6 +149,16 @@ impl SlintDialogs {
         })
     }
 
+    /// ダイアログを閉じた後のフォーカス。ファイルのダイアログの上に出していたなら、そこへ戻す
+    /// (本文に戻ると、打った文字が下の本文に入る。元の版の `_regrab`)。
+    fn refocus(ui: &MainWindow) {
+        if ui.get_fd_visible() {
+            ui.invoke_fd_focus();
+        } else {
+            ui.invoke_focus_editor();
+        }
+    }
+
     fn answered(ui: &Weak<MainWindow>, state: &Rc<RefCell<State>>, i: usize) {
         let cb = {
             let mut st = state.borrow_mut();
@@ -156,7 +172,7 @@ impl SlintDialogs {
         };
         if let Some(ui) = ui.upgrade() {
             ui.set_dlg_visible(false);
-            ui.invoke_focus_editor();
+            Self::refocus(&ui);
         }
         if let Some(cb) = cb {
             cb(i);
@@ -183,7 +199,7 @@ impl SlintDialogs {
             }
             ui.set_secret_text("".into());
             ui.set_secret_visible(false);
-            ui.invoke_focus_editor();
+            Self::refocus(&ui);
         }
         cb(value);
         Self::show_next(ui, state);
@@ -293,6 +309,8 @@ mod fake {
         pub save_dirs: RefCell<Vec<Option<PathBuf>>>,
         /// 「名前を付けて保存」に渡した初めのタブ。
         pub save_tabs: RefCell<Vec<Option<PlaceTab>>>,
+        /// 「名前を付けて保存」に渡したリモートの初めの場所。
+        pub save_remotes: RefCell<Vec<Option<RemoteLocation>>>,
         /// 「開く」に渡した要求。
         pub open_reqs: RefCell<Vec<FileReq>>,
         /// 認証の入力の答え (取り消しは `None`)。
@@ -318,7 +336,7 @@ mod fake {
                 .push_back(p.map(|p| DocPath::Local(p.to_path_buf())));
         }
 
-        /// ローカルでもリモートでもよい版 (S13b)。
+        /// ローカルでもリモートでもよい版。
         #[allow(dead_code)]
         pub fn answer_save_doc(&self, p: Option<DocPath>) {
             self.save_answers.borrow_mut().push_back(p);
@@ -341,7 +359,7 @@ mod fake {
                 .push_back(p.map(|p| DocPath::Local(p.to_path_buf())));
         }
 
-        /// ローカルでもリモートでもよい版 (S13b)。
+        /// ローカルでもリモートでもよい版。
         #[allow(dead_code)]
         pub fn answer_open_doc(&self, p: Option<DocPath>) {
             self.open_answers.borrow_mut().push_back(p);
@@ -381,6 +399,7 @@ mod fake {
             self.save_names.borrow_mut().push(req.name);
             self.save_dirs.borrow_mut().push(req.start_dir);
             self.save_tabs.borrow_mut().push(req.start_tab);
+            self.save_remotes.borrow_mut().push(req.start_remote);
             let a = self
                 .save_answers
                 .borrow_mut()

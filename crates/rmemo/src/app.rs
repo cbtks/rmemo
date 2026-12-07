@@ -98,6 +98,12 @@ pub struct Link {
     queue: Rc<RefCell<VecDeque<Cont>>>,
 }
 
+impl std::fmt::Debug for Link {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Link")
+    }
+}
+
 /// 後で `App` に対して行う処理。
 pub type Cont = Box<dyn FnOnce(&mut App)>;
 
@@ -223,7 +229,7 @@ pub struct App {
     pub(crate) fonts: Rc<dyn Fn() -> Vec<crate::fontdlg::FontEntry>>,
     /// リモートの操作 (remote_ui.rs)。
     pub(crate) remote: crate::remote_ui::RemoteUi,
-    /// session.json の `remote_last` (ファイルのダイアログが覚える場所。S13 が使う。今は保ったまま書き戻す)。
+    /// session.json の `remote_last` (ファイルのダイアログが最後に使った場所。閉じたときに更新して保存する)。
     pub(crate) remote_last: Option<memo_core::storage::RemoteLast>,
     // フォントのダイアログ、ヘルプ、About、システムの外観を読む窓
     pub(crate) font_dlg: Option<crate::fontdlg::FontDlg>,

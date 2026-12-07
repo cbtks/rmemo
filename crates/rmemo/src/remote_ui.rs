@@ -47,14 +47,14 @@ pub type OpenDone = Box<dyn FnOnce(&mut App, Option<u64>)>;
 pub type StateDone = Box<dyn FnOnce(&mut App, Option<DiskState>)>;
 
 /// 操作の失敗 (表示用の文言)。
-struct OpErr {
-    text: String,
+pub(crate) struct OpErr {
+    pub(crate) text: String,
     /// 文字コードの失敗 (`開けません:` を付けずに見せる)。
-    decode: bool,
+    pub(crate) decode: bool,
 }
 
 /// ジョブの結果を取り出す。`Err` は失敗、またはジョブが panic した。
-fn unpack<T: 'static>(r: JobResult) -> Result<T, OpErr> {
+pub(crate) fn unpack<T: 'static>(r: JobResult) -> Result<T, OpErr> {
     match r {
         Ok(b) => match b.downcast::<Result<T, RemoteError>>() {
             Ok(r) => (*r).map_err(|e| OpErr {
@@ -123,11 +123,15 @@ pub type OnDone = Box<dyn FnOnce(&mut App, JobResult)>;
 /// 取り消したときの続きの処理。
 pub type OnCancel = Box<dyn FnOnce(&mut App)>;
 
+/// 進捗の出し先 (既定はエコー)。ファイルのダイアログは、自分の状態の表示に出す (元の `sink`)。
+pub type Sink = Rc<dyn Fn(&str)>;
+
 /// 動いている操作の続きの処理。
 struct Pending {
     op: memo_core::remote::worker::OpId,
     on_done: OnDone,
     on_cancel: Option<OnCancel>,
+    sink: Option<Sink>,
 }
 
 /// `App` が持つ、リモートの操作の状態。
@@ -160,6 +164,17 @@ impl RemoteUi {
     /// 操作が動いているか。
     pub fn busy(&self) -> bool {
         self.pending.is_some()
+    }
+
+    /// 動いている操作の番号。
+    pub fn current_op(&self) -> Option<memo_core::remote::worker::OpId> {
+        self.pending.as_ref().map(|p| p.op)
+    }
+
+    /// 接続先の候補 (`~/.ssh/config` の Host)。ワーカーは作らない (`RemoteManager::config_hosts` と同じ読み方)。
+    pub fn config_hosts(&self) -> Vec<String> {
+        memo_core::sshconfig::SshConfig::config_hosts(self.opts.os, &self.opts.env)
+            .unwrap_or_default()
     }
 
     /// ワーカー (初めて使うときに作る)。ログは `errlog` へ (秘密は渡ってこない)。
@@ -209,6 +224,19 @@ impl App {
         on_done: OnDone,
         on_cancel: Option<OnCancel>,
     ) -> bool {
+        self.remote_start_with(label, loc, job, on_done, on_cancel, None)
+    }
+
+    /// `remote_start`。`sink` があれば、進捗 (`label` も) をエコーでなくそこへ出す。
+    pub fn remote_start_with(
+        &mut self,
+        label: &str,
+        loc: Option<RemoteLocation>,
+        job: Job,
+        on_done: OnDone,
+        on_cancel: Option<OnCancel>,
+        sink: Option<Sink>,
+    ) -> bool {
         if self.remote.busy() {
             self.set_echo(BUSY_MSG);
             return false;
@@ -224,8 +252,12 @@ impl App {
             op,
             on_done,
             on_cancel,
+            sink: sink.clone(),
         });
-        self.set_echo(label);
+        match sink {
+            Some(k) => k(label),
+            None => self.set_echo(label),
+        }
         let link = self.link.clone();
         self.remote.timer.start(
             slint::TimerMode::Repeated,
@@ -251,7 +283,18 @@ impl App {
 
     fn remote_event(&mut self, ev: WorkerEvent) {
         match ev {
-            WorkerEvent::Say { text, .. } => self.set_echo(text),
+            WorkerEvent::Say { op, text } => {
+                let sink = self
+                    .remote
+                    .pending
+                    .as_ref()
+                    .filter(|p| p.op == op)
+                    .and_then(|p| p.sink.clone());
+                match sink {
+                    Some(k) => k(&text),
+                    None => self.set_echo(text),
+                }
+            }
             WorkerEvent::NeedSecret {
                 kind,
                 prompt,
