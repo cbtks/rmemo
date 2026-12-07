@@ -1,6 +1,6 @@
 # issue #1: memo を Rust で実装し直す
 
-- 状態: 実行中
+- 状態: 完了 (2026-12-07)
 - issue: https://github.com/cbtks/rmemo/issues/1
 - ブランチ: `feature/issue1-rust-port`
 - 作成: 2026-12-06
