@@ -6,6 +6,10 @@
 //!   [`RemoteWorker::try_recv`] で受け取る (UI の Timer で取り出す。`wake` で起こすこともできる)。
 //! - 取り消した操作は、実行中の future を捨て、待っている問い合わせには None / false を返す。
 //!   その操作のイベントと結果は UI 側で捨てる。確立済みの接続は閉じない。
+//! - 保護した操作 ([`Job::new_shielded`]。保存) は、取り消しても future を捨てず、裏で最後まで動かす
+//!   (一時ファイルの掃除と退避の巻き戻しを済ませるため。元の版も、取り消してもスレッドは止まらず、
+//!   保存は最後まで行って結果だけを捨てていた)。結果とイベントは UI 側で捨てる。終わるまでは、
+//!   次の操作を始められない (`start` は `Busy`)。終了 (`shutdown`) は、終わるのを `CLOSE_WAIT` まで待つ。
 //! - パスワードとパスフレーズは保存せず、記録しない (`Debug` にも出さない)。
 
 use std::any::Any;
@@ -14,7 +18,7 @@ use std::future::Future;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::pin::Pin;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::task::{Context, Poll};
 use std::time::Duration;
@@ -82,7 +86,10 @@ type LocalFuture = Pin<Box<dyn Future<Output = JobOutput>>>;
 type JobFn = Box<dyn FnOnce(JobCtx) -> LocalFuture + Send>;
 
 /// ワーカーで動かす操作。
-pub struct Job(JobFn);
+pub struct Job {
+    f: JobFn,
+    shielded: bool,
+}
 
 impl Job {
     /// `f` が返す future の出力 `T` が、そのまま結果 ([`WorkerEvent::Done`]) になる。
@@ -92,10 +99,26 @@ impl Job {
         F: FnOnce(JobCtx) -> Fut + Send + 'static,
         Fut: Future<Output = T> + 'static,
     {
-        Job(Box::new(move |ctx| {
-            let fut = f(ctx);
-            Box::pin(async move { Box::new(fut.await) as JobOutput })
-        }))
+        Job {
+            f: Box::new(move |ctx| {
+                let fut = f(ctx);
+                Box::pin(async move { Box::new(fut.await) as JobOutput })
+            }),
+            shielded: false,
+        }
+    }
+
+    /// `new` と同じだが、取り消しても future を捨てず、裏で最後まで動かす (結果は捨てる)。
+    /// 途中で止めると後始末が走らない操作 (保存) 用。
+    pub fn new_shielded<T, F, Fut>(f: F) -> Job
+    where
+        T: Send + 'static,
+        F: FnOnce(JobCtx) -> Fut + Send + 'static,
+        Fut: Future<Output = T> + 'static,
+    {
+        let mut j = Job::new(f);
+        j.shielded = true;
+        j
     }
 }
 
@@ -251,7 +274,7 @@ impl Prompter for UiPrompter {
         });
         Box::pin(async move {
             // 取り消し (UI が同期で番号を変える) の後に届いた返事は使わない。
-            let a = rx.await.unwrap_or(None);
+            let a = wait_reply(rx, &cur, op).await.flatten();
             if cur.load(Ordering::SeqCst) == op.0 {
                 a
             } else {
@@ -276,9 +299,23 @@ impl Prompter for UiPrompter {
             reply: HostKeyReply(Some(tx)),
         });
         Box::pin(async move {
-            let a = rx.await.unwrap_or(false);
+            let a = wait_reply(rx, &cur, op).await.unwrap_or(false);
             a && cur.load(Ordering::SeqCst) == op.0
         })
+    }
+}
+
+/// 返事を待つ。操作が取り消された (番号が変わった) ら、返事を待たずに None を返す。
+/// 保護した操作は取り消しのあとも動き続けるので、返事の口が落ちるのを当てにできない。
+async fn wait_reply<T>(mut rx: oneshot::Receiver<T>, cur: &AtomicU64, op: OpId) -> Option<T> {
+    loop {
+        if cur.load(Ordering::SeqCst) != op.0 {
+            return None;
+        }
+        tokio::select! {
+            r = &mut rx => return r.ok(),
+            () = tokio::time::sleep(Duration::from_millis(50)) => {}
+        }
     }
 }
 
@@ -292,6 +329,8 @@ enum Cmd {
     Cancel {
         op: OpId,
         loc: Option<RemoteLocation>,
+        /// 保護した操作か (UI が `lingering` を立てている)。
+        shielded: bool,
     },
     Shutdown,
 }
@@ -320,7 +359,7 @@ fn panic_text(p: Box<dyn Any + Send>) -> String {
 }
 
 fn start_job(job: Job, ctx: JobCtx) -> Catch {
-    match catch_unwind(AssertUnwindSafe(|| (job.0)(ctx))) {
+    match catch_unwind(AssertUnwindSafe(|| (job.f)(ctx))) {
         Ok(f) => Catch(f),
         Err(p) => {
             let msg = panic_text(p);
@@ -329,24 +368,30 @@ fn start_job(job: Job, ctx: JobCtx) -> Catch {
     }
 }
 
-async fn run(mut rx: tmpsc::UnboundedReceiver<Cmd>, manager: Arc<RemoteManager>, events: Events) {
-    let mut running: Option<(OpId, Catch)> = None;
+async fn run(
+    mut rx: tmpsc::UnboundedReceiver<Cmd>,
+    manager: Arc<RemoteManager>,
+    events: Events,
+    lingering: Arc<AtomicBool>,
+) {
+    // 動いている操作 (番号、future、保護しているか) と、取り消されたあとも最後まで動かす操作。
+    let mut running: Option<(OpId, Catch, bool)> = None;
+    let mut detached: Option<Catch> = None;
     loop {
-        // 動いている操作があれば、それを進めながら命令を待つ。
-        let cmd = match running.as_mut() {
-            Some((op, fut)) => {
-                tokio::select! {
-                    biased;
-                    c = rx.recv() => c,
-                    r = fut => {
-                        let op = *op;
-                        running = None;
-                        events.send(WorkerEvent::Done { op, result: r });
-                        continue;
-                    }
-                }
+        let cmd = tokio::select! {
+            biased;
+            c = rx.recv() => c,
+            r = async { (&mut running.as_mut().unwrap().1).await }, if running.is_some() => {
+                let op = running.take().map(|(o, _, _)| o).unwrap_or(OpId(0));
+                events.send(WorkerEvent::Done { op, result: r });
+                continue;
             }
-            None => rx.recv().await,
+            _ = async { (&mut detached.as_mut().unwrap()).await }, if detached.is_some() => {
+                // 結果は捨てる。これで次の操作を始められる
+                detached = None;
+                lingering.store(false, Ordering::SeqCst);
+                continue;
+            }
         };
         match cmd {
             Some(Cmd::Start { op, job }) => {
@@ -358,22 +403,34 @@ async fn run(mut rx: tmpsc::UnboundedReceiver<Cmd>, manager: Arc<RemoteManager>,
                         tx: events.clone(),
                     },
                 };
-                running = Some((op, start_job(job, ctx)));
+                let shielded = job.shielded;
+                running = Some((op, start_job(job, ctx), shielded));
             }
-            Some(Cmd::Cancel { op, loc }) => {
-                if running.as_ref().is_some_and(|(o, _)| *o == op) {
+            Some(Cmd::Cancel { op, loc, shielded }) => {
+                if running.as_ref().is_some_and(|(o, _, _)| *o == op) {
                     // 接続を張っている最中なら閉じて中断させる (確立済みの接続には触らない)。
                     if let Some(l) = &loc {
                         manager.abort_connecting(l);
                     }
-                    // future を捨てる。待っている問い合わせの返事の口も落ちて、None / false になる。
-                    running = None;
+                    let (_, fut, keep) = running.take().expect("running");
+                    if keep {
+                        // 裏で最後まで動かす。待っている問い合わせは、番号が変わったので None / false になる。
+                        detached = Some(fut);
+                    }
+                    // そうでなければ future を捨てる。問い合わせの返事の口も落ちる。
+                } else if shielded {
+                    // 取り消す前に終わっていた。待たせない
+                    lingering.store(false, Ordering::SeqCst);
                 }
             }
             Some(Cmd::Shutdown) | None => break,
         }
     }
     drop(running);
+    if let Some(d) = detached {
+        // 後始末 (一時ファイルの削除など) を、少しだけ待つ
+        let _ = tokio::time::timeout(CLOSE_WAIT, d).await;
+    }
     let _ = tokio::time::timeout(CLOSE_WAIT, manager.close_all()).await;
 }
 
@@ -382,6 +439,7 @@ async fn run(mut rx: tmpsc::UnboundedReceiver<Cmd>, manager: Arc<RemoteManager>,
 struct Current {
     op: OpId,
     loc: Option<RemoteLocation>,
+    shielded: bool,
 }
 
 /// ワーカースレッドへの窓口。UI のスレッドだけで使う。
@@ -390,6 +448,8 @@ pub struct RemoteWorker {
     events: mpsc::Receiver<WorkerEvent>,
     manager: Arc<RemoteManager>,
     live: Arc<AtomicU64>,
+    /// 取り消した保護操作が、まだ裏で動いている。ワーカーが落とす。
+    lingering: Arc<AtomicBool>,
     current: Option<Current>,
     next: u64,
     label: Option<String>,
@@ -410,6 +470,8 @@ impl RemoteWorker {
         let manager = Arc::new(RemoteManager::new(opts, Some(prompter), logger));
         let (cmd_tx, cmd_rx) = tmpsc::unbounded_channel();
         let (fin_tx, fin_rx) = mpsc::channel();
+        let lingering = Arc::new(AtomicBool::new(false));
+        let lg = lingering.clone();
         let m = manager.clone();
         let thread = std::thread::Builder::new()
             .name("rmemo-remote".into())
@@ -419,7 +481,7 @@ impl RemoteWorker {
                     .enable_io()
                     .build();
                 if let Ok(rt) = rt {
-                    rt.block_on(run(cmd_rx, m, events));
+                    rt.block_on(run(cmd_rx, m, events, lg));
                 }
                 let _ = fin_tx.send(());
             })
@@ -429,6 +491,7 @@ impl RemoteWorker {
             events: ev_rx,
             manager,
             live: current,
+            lingering,
             current: None,
             next: 0,
             label: None,
@@ -450,19 +513,21 @@ impl RemoteWorker {
         loc: Option<RemoteLocation>,
         job: Job,
     ) -> Result<OpId, Busy> {
-        if self.current.is_some() {
+        // 取り消した保護操作が裏で動いている間も、別の操作は始められない
+        if self.current.is_some() || self.lingering.load(Ordering::SeqCst) {
             return Err(Busy);
         }
         self.next += 1;
         let op = OpId(self.next);
         // 番号は、ワーカーが動かし始める前に見えるようにする (問い合わせが使う)。
         self.live.store(op.0, Ordering::SeqCst);
+        let shielded = job.shielded;
         if self.cmd.send(Cmd::Start { op, job }).is_err() {
             // ワーカーが終わっている (shutdown 後)。操作は始められない。
             self.live.store(0, Ordering::SeqCst);
             return Err(Busy);
         }
-        self.current = Some(Current { op, loc });
+        self.current = Some(Current { op, loc, shielded });
         self.label = Some(label.to_owned());
         Ok(op)
     }
@@ -474,15 +539,24 @@ impl RemoteWorker {
         };
         self.label = None;
         self.live.store(0, Ordering::SeqCst);
+        if cur.shielded {
+            self.lingering.store(true, Ordering::SeqCst);
+        }
         let _ = self.cmd.send(Cmd::Cancel {
             op: cur.op,
             loc: cur.loc,
+            shielded: cur.shielded,
         });
         true
     }
 
     pub fn is_busy(&self) -> bool {
         self.current.is_some()
+    }
+
+    /// 取り消した保護操作が、まだ裏で動いているか (動いている間は `start` が `Busy`)。
+    pub fn is_lingering(&self) -> bool {
+        self.lingering.load(Ordering::SeqCst)
     }
 
     pub fn current_op(&self) -> Option<OpId> {
@@ -921,5 +995,118 @@ mod tests {
         assert!(t0.elapsed() < Duration::from_secs(5));
         assert_eq!(m.pool_len(), 0);
         assert_eq!(env.knobs().lock().unwrap().connections, 1);
+    }
+
+    // ---- 保護した操作 (保存) の取り消し ----
+
+    fn names(dir: &std::path::Path) -> Vec<String> {
+        let mut v: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        v.sort();
+        v
+    }
+
+    /// 書き込みの直前に知らせるようにして、保護した保存の操作を始める。
+    fn start_shielded_save(t: &mut T, shielded: bool) -> mpsc::Receiver<()> {
+        let (tx, rx) = mpsc::channel();
+        let tx = std::sync::Mutex::new(tx);
+        t.env.knobs().lock().unwrap().on_write = Some(Arc::new(move |_| {
+            let _ = tx.lock().unwrap().send(());
+        }));
+        t.env.knobs().lock().unwrap().delay = Duration::from_millis(150);
+        let loc = RemoteLocation::new(None, "test", None, "/home/user/a.txt").unwrap();
+        let l = loc.clone();
+        let f = move |c: JobCtx| async move { crate::remote::fs::write(&c.manager, &l, b"new\n").await };
+        let job = if shielded {
+            Job::new_shielded(f)
+        } else {
+            Job::new(f)
+        };
+        t.w.start("save", Some(loc), job).unwrap();
+        rx
+    }
+
+    fn wait_until_not_lingering(t: &T) {
+        let t0 = Instant::now();
+        while t.w.is_lingering() {
+            assert!(t0.elapsed() < WAIT, "終わらない");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    #[test]
+    fn shielded_save_runs_to_completion_after_cancel() {
+        let mut t = T::new();
+        let a = t.env.local_path("/home/user/a.txt");
+        std::fs::write(&a, "orig\n").unwrap();
+        let rx = start_shielded_save(&mut t, true);
+        rx.recv_timeout(WAIT).expect("書き込みが始まる");
+        // 書いている途中で取り消す
+        assert!(t.w.cancel());
+        assert!(!t.w.is_busy());
+        // 裏で動いている間は、次の操作を始められない
+        assert!(t.w.is_lingering());
+        assert_eq!(t.w.start("b", None, sleeper(0, 2)).err(), Some(Busy));
+        wait_until_not_lingering(&t);
+        // 結果は捨てる (Done は届かない)。保存は最後まで行い、一時ファイルも退避も残らない
+        assert!(t.w.recv_timeout(QUIET).is_none());
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "new\n");
+        assert_eq!(names(a.parent().unwrap()), ["a.txt"]);
+        // そのあとは、ふつうに操作できる
+        t.env.knobs().lock().unwrap().delay = Duration::ZERO;
+        let b = t.w.start("b", None, sleeper(0, 2)).unwrap();
+        let (op, r) = t.done();
+        assert_eq!((op, val(r)), (b, 2));
+    }
+
+    #[test]
+    fn shielded_save_cleans_up_tmp_when_it_fails_after_cancel() {
+        let mut t = T::new();
+        let a = t.env.local_path("/home/user/a.txt");
+        std::fs::write(&a, "orig\n").unwrap();
+        // 一時ファイルから元の名前への rename を失敗させる (書いたあとの失敗)
+        t.env.knobs().lock().unwrap().fail_rename = Some(Arc::new(|from: &str, _| {
+            from.rsplit('/')
+                .next()
+                .is_some_and(|n| n.starts_with(".tmp-"))
+        }));
+        let rx = start_shielded_save(&mut t, true);
+        rx.recv_timeout(WAIT).expect("書き込みが始まる");
+        assert!(t.w.cancel());
+        wait_until_not_lingering(&t);
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "orig\n");
+        assert_eq!(names(a.parent().unwrap()), ["a.txt"]); // 一時ファイルが残らない
+    }
+
+    #[test]
+    fn unshielded_save_cancel_drops_the_future() {
+        // 比較用: 保護しない操作は捨てられ、すぐに次を始められる (一時ファイルが残りうる)
+        let mut t = T::new();
+        let rx = start_shielded_save(&mut t, false);
+        rx.recv_timeout(WAIT).expect("書き込みが始まる");
+        assert!(t.w.cancel());
+        assert!(!t.w.is_lingering());
+        t.env.knobs().lock().unwrap().delay = Duration::ZERO;
+        t.w.start("b", None, sleeper(0, 2)).unwrap();
+        assert_eq!(val(t.done().1), 2);
+    }
+
+    #[test]
+    fn shielded_op_finished_before_cancel_does_not_linger() {
+        let mut t = T::new();
+        let a = t.w.start(
+            "s",
+            None,
+            Job::new_shielded(|_c: JobCtx| async move { 1u32 }),
+        );
+        // 結果を取り出す前に取り消す (すでに終わっていても、待たせない)
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(a.is_ok());
+        assert!(t.w.cancel());
+        wait_until_not_lingering(&t);
+        t.w.start("b", None, sleeper(0, 2)).unwrap();
+        assert_eq!(val(t.done().1), 2);
     }
 }

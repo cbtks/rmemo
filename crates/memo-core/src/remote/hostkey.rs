@@ -2,13 +2,15 @@
 //!
 //! - 照合に使う名前は、port 22 なら HostName、それ以外なら `[HostName]:port`。
 //! - ハッシュ化した行 (`|1|salt|hash`) も読む。追記は平文。
+//! - 読めない行は飛ばし、ほかの行は使う (paramiko と同じ)。ファイル全体を読めないときは接続しない。
 //! - 同じホストの行が 1 つでもあれば、その鍵の種類だけを受け入れる (OpenSSH と同じ)。
 
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
-use russh::keys::known_hosts::known_host_keys_path;
-use russh::keys::{Algorithm, HashAlg, PublicKey};
+use base64::Engine as _;
+use russh::keys::{Algorithm, HashAlg, PublicKey, parse_public_key_base64};
+use sha1::{Digest, Sha1};
 
 /// 照合と表示に使う名前。
 pub(crate) fn host_key_name(host: &str, port: u16) -> String {
@@ -24,11 +26,72 @@ pub fn fingerprint_sha256(key: &PublicKey) -> String {
     key.fingerprint(HashAlg::Sha256).to_string()
 }
 
-/// そのホストの known_hosts の鍵 (行の順)。読めなければ、その理由 (元の `known_hosts を読めない: {e}`)。
+/// そのホストの known_hosts の鍵 (行の順)。
+///
+/// paramiko と同じく、行ごとに読み、読めない行 (未対応の鍵の種類 (`sk-ssh-ed25519@openssh.com`、
+/// `ssh-dss`)、壊れた base64、UTF-8 でない行、`@cert-authority` などの印の付いた行) だけを飛ばす。
+/// 1 行が読めないからといって、ほかの行を捨てない (捨てると、鍵の不一致を見逃す)。
+/// ファイルが無ければ空。ファイル全体を読めなければ (NotFound 以外の I/O エラー) その理由
+/// (元の `known_hosts を読めない: {e}`)。
 pub(crate) fn lookup(path: &Path, host: &str, port: u16) -> Result<Vec<PublicKey>, String> {
-    known_host_keys_path(host, port, path)
-        .map(|v| v.into_iter().map(|(_, k)| k).collect())
-        .map_err(|e| e.to_string())
+    let bytes = match std::fs::read(path) {
+        Ok(b) => b,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e.to_string()),
+    };
+    let name = host_key_name(host, port);
+    let mut out = Vec::new();
+    for raw in bytes.split(|b| *b == b'\n') {
+        let Ok(line) = std::str::from_utf8(raw) else {
+            continue;
+        };
+        let mut f = line.split_ascii_whitespace();
+        let (Some(hosts), Some(_kind), Some(b64)) = (f.next(), f.next(), f.next()) else {
+            continue;
+        };
+        if hosts.starts_with('#') || hosts.starts_with('@') || !host_matches(&name, hosts) {
+            continue;
+        }
+        if let Ok(k) = parse_public_key_base64(b64) {
+            out.push(k);
+        }
+    }
+    Ok(out)
+}
+
+/// known_hosts の 1 行目の欄 (カンマ区切り。`|1|salt|hash` はハッシュ化した名前) が `name` に当たるか。
+fn host_matches(name: &str, field: &str) -> bool {
+    let b64 = base64::engine::general_purpose::STANDARD;
+    field.split(',').any(|e| {
+        if let Some(rest) = e.strip_prefix("|1|") {
+            let mut p = rest.split('|');
+            let (Some(Ok(salt)), Some(Ok(hash))) = (
+                p.next().map(|s| b64.decode(s)),
+                p.next().map(|s| b64.decode(s)),
+            ) else {
+                return false;
+            };
+            hmac_sha1(&salt, name.as_bytes()) == hash
+        } else {
+            e == name
+        }
+    })
+}
+
+fn hmac_sha1(key: &[u8], msg: &[u8]) -> Vec<u8> {
+    let mut k = [0u8; 64];
+    if key.len() > 64 {
+        k[..20].copy_from_slice(&Sha1::digest(key));
+    } else {
+        k[..key.len()].copy_from_slice(key);
+    }
+    let mut inner = Sha1::new();
+    inner.update(k.map(|b| b ^ 0x36));
+    inner.update(msg);
+    let mut outer = Sha1::new();
+    outer.update(k.map(|b| b ^ 0x5c));
+    outer.update(inner.finalize());
+    outer.finalize().to_vec()
 }
 
 /// サーバーの鍵と known_hosts の照合の結果。
@@ -190,6 +253,79 @@ mod tests {
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(lines[0], "other.example ssh-ed25519 AAAA");
         assert!(lines[1].starts_with("y ssh-ed25519 "));
+    }
+
+    fn kh_dir(text: &[u8]) -> (tempfile::TempDir, std::path::PathBuf) {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("known_hosts");
+        std::fs::write(&p, text).unwrap();
+        (d, p)
+    }
+
+    #[test]
+    fn lookup_skips_only_unreadable_lines() {
+        let k = key(Algorithm::Ed25519);
+        let line = k.to_openssh().unwrap();
+        let mut text: Vec<u8> = Vec::new();
+        text.extend(b"h sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29t\n");
+        text.extend(b"h ssh-dss AAAA!!!notbase64\n");
+        text.extend(b"h ssh-ed25519\n");
+        text.extend(b"h \xff\xfe ssh-ed25519 AAAA\n"); // UTF-8 でない行
+        text.extend(b"@cert-authority h ssh-ed25519 AAAA\n");
+        text.extend(format!("other {line}\n").as_bytes());
+        text.extend(format!("h {line}\r\n").as_bytes());
+        let (_d, p) = kh_dir(&text);
+        let got = lookup(&p, "h", 22).unwrap();
+        assert_eq!(got, vec![k.clone()]);
+        // port 22 以外は [host]:port
+        assert!(lookup(&p, "h", 2222).unwrap().is_empty());
+    }
+
+    #[test]
+    fn lookup_keeps_valid_lines_around_bad_one_so_mismatch_is_detected() {
+        let known = key(Algorithm::Ed25519);
+        let presented = key(Algorithm::Ed25519);
+        let text = format!(
+            "h sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29t\nh {}\n",
+            known.to_openssh().unwrap()
+        );
+        let (_d, p) = kh_dir(text.as_bytes());
+        let entries = lookup(&p, "h", 22).unwrap();
+        assert_eq!(
+            check(&entries, &presented),
+            Check::Mismatch {
+                known: fingerprint_sha256(&known)
+            }
+        );
+        assert_eq!(check(&entries, &known), Check::Known);
+    }
+
+    #[test]
+    fn lookup_reads_hashed_names_and_ignores_non_utf8_elsewhere() {
+        let k = key(Algorithm::Ed25519);
+        let salt = [7u8; 20];
+        let b64 = base64::engine::general_purpose::STANDARD;
+        let mut text: Vec<u8> = b"\xff\xff\n".to_vec();
+        text.extend(
+            format!(
+                "|1|{}|{} {}\n",
+                b64.encode(salt),
+                b64.encode(hmac_sha1(&salt, b"[h]:2222")),
+                k.to_openssh().unwrap()
+            )
+            .as_bytes(),
+        );
+        let (_d, p) = kh_dir(&text);
+        assert_eq!(lookup(&p, "h", 2222).unwrap(), vec![k]);
+        assert!(lookup(&p, "h", 22).unwrap().is_empty());
+    }
+
+    #[test]
+    fn lookup_missing_file_is_empty_but_unreadable_is_error() {
+        let d = tempfile::tempdir().unwrap();
+        assert!(lookup(&d.path().join("none"), "h", 22).unwrap().is_empty());
+        // ディレクトリは読めない
+        assert!(lookup(d.path(), "h", 22).is_err());
     }
 
     #[test]

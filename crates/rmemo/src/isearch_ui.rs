@@ -22,6 +22,7 @@
 //! - IME のキー (変換・無変換など) は、`keys::key_input` が扱わないキーとして `None` を返し、`on_key` の入り口で
 //!   そのまま入力欄に通る。変換中 (preedit) は、キーをすべて入力欄 (IME) に通す。
 
+use memo_core::editor::NOT_LOADED_USE_MSG;
 use memo_core::keymap::{Key, KeyInput, MinibufferKeys, ResultKind, strip_shift};
 use memo_core::search::{
     ISearch, MSG_ABORTED, PROMPT_QR_NEEDLE, PROMPT_QR_REPLACEMENT, QueryReplace,
@@ -56,6 +57,18 @@ pub struct SearchUi {
 impl SearchUi {
     pub fn active(&self) -> bool {
         self.mode.is_some()
+    }
+
+    /// 検索を、タブ `id` のものとして始めたことにする (テスト用)。
+    #[cfg(test)]
+    pub fn force_needle_mode(&mut self, id: u64) {
+        self.tab_id = id;
+        self.mode = Some(Mode::Needle);
+    }
+
+    /// 検索の持ち主のタブ。
+    pub fn owner_tab(&self) -> u64 {
+        self.tab_id
     }
 
     /// isearch の今の検索語 (テスト用)。
@@ -143,7 +156,7 @@ impl App {
     }
 
     /// 動作中のセッションを穏当に終える (新しい検索・置換を始める前に呼ぶ)。
-    fn end_active(&mut self) {
+    pub(crate) fn end_active(&mut self) {
         match self.search.mode {
             Some(Mode::Isearch) => self.isearch_finish(),
             Some(Mode::Confirm) => {
@@ -178,10 +191,24 @@ impl App {
         }
     }
 
+    /// 今のタブが未読み込みなら、エコーに理由を出して false を返す。本文が説明の文でしかないので、
+    /// 検索・置換は始めない (読み込みの完了で本文が入れ替わると、位置が合わなくなる)。
+    pub(crate) fn refuse_if_unloaded(&mut self) -> bool {
+        if self.tabs[self.cur].ed.is_loaded() {
+            return true;
+        }
+        self.keymap.reset();
+        self.set_echo(NOT_LOADED_USE_MSG);
+        false
+    }
+
     // ---- isearch ----
 
     pub(crate) fn start_isearch(&mut self, backward: bool) {
         self.end_active();
+        if !self.refuse_if_unloaded() {
+            return;
+        }
         let t = &self.tabs[self.cur];
         let (id, origin) = (t.id, t.ed.cursor());
         let is = ISearch::new(origin, backward, &self.search.last_query);
@@ -355,6 +382,9 @@ impl App {
 
     pub(crate) fn start_query_replace(&mut self) {
         self.end_active();
+        if !self.refuse_if_unloaded() {
+            return;
+        }
         self.search.tab_id = self.tabs[self.cur].id;
         self.search.mode = Some(Mode::Needle);
         self.show_minibuffer(PROMPT_QR_NEEDLE, "");

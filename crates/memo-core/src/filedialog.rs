@@ -303,7 +303,7 @@ impl FileDialog {
     /// リモートは `/`。
     pub fn display_rows(&self) -> Vec<String> {
         let sep = if self.tab == PlaceTab::Local {
-            std::path::MAIN_SEPARATOR
+            if self.os == Os::Windows { '\\' } else { '/' }
         } else {
             '/'
         };
@@ -535,7 +535,7 @@ impl FileDialog {
     pub fn list_local(&mut self, path: Option<&str>) -> bool {
         let text = path.map_or_else(|| self.dir_text.clone(), str::to_string);
         let base = self.cwd.clone().unwrap_or_else(|| self.env.home.clone());
-        let d = match localfs::resolve_dir(&text, &base, &self.env) {
+        let d = match localfs::resolve_dir(&text, &base, &self.env, self.os) {
             Ok(d) => d,
             Err(e) => {
                 let shown = if e.path.as_os_str().is_empty() {
@@ -646,7 +646,7 @@ impl FileDialog {
         }
         let cwd = self.cwd.clone().unwrap_or_else(|| self.env.home.clone());
         // 絶対パスなら場所の欄より優先する
-        let mut path = localfs::target_path(&name, &cwd, &self.env);
+        let mut path = localfs::target_path(&name, &cwd, &self.env, self.os);
         if path.is_dir() {
             return self.enter_dir(&path); // ディレクトリならその中へ
         }
@@ -984,7 +984,7 @@ mod tests {
                 ("b.txt".to_string(), false)
             ]
         );
-        let sep = std::path::MAIN_SEPARATOR;
+        let sep = '/';
         assert_eq!(
             d.display_rows(),
             [
@@ -1219,6 +1219,24 @@ mod tests {
         assert!(!d.type_visible());
         d.select_tab(PlaceTab::Local);
         assert!(d.type_visible());
+    }
+
+    #[test]
+    fn display_rows_use_backslash_on_windows() {
+        let t = t();
+        t.dir("sub");
+        t.file("a.txt");
+        let d = FileDialog::new(
+            Mode::Open,
+            Os::Windows,
+            t.env.clone(),
+            None,
+            Init {
+                start_dir: Some(t.work.clone()),
+                ..Init::default()
+            },
+        );
+        assert_eq!(d.display_rows(), ["..", "sub\\", "a.txt"]);
     }
 
     #[test]

@@ -2386,3 +2386,102 @@ fn save_dialog_initial_state_follows_the_tab() {
     );
     assert_eq!(f.save_remotes.borrow().last(), Some(&None));
 }
+
+// ---- S17 レビュー対応 ----
+
+impl R {
+    /// 読み込みを始めずに、未読み込みのタブを表示する。
+    fn show_unloaded(&self, name: &str) -> u64 {
+        let loc = self.rloc(name);
+        self.run(|a| {
+            let t = a.make_tab(memo_core::editor::Editor::unloaded_remote(loc));
+            let id = t.id;
+            a.tabs.push(t);
+            a.cur = a.tabs.len() - 1;
+            a.refresh(false);
+            id
+        })
+    }
+}
+
+#[test]
+fn search_and_query_replace_refused_on_unloaded_tab() {
+    let r = R::key();
+    r.show_unloaded("a.txt");
+    r.run(|a| a.start_isearch(false));
+    assert_eq!(r.echo(), memo_core::editor::NOT_LOADED_USE_MSG);
+    assert!(!r.run(|a| a.search.active()));
+    r.run(|a| a.set_echo(""));
+    r.run(|a| a.start_query_replace());
+    assert_eq!(r.echo(), memo_core::editor::NOT_LOADED_USE_MSG);
+    assert!(!r.run(|a| a.search.active()));
+}
+
+#[test]
+fn search_is_ended_when_load_completes() {
+    let r = R::key();
+    std::fs::write(r.file("a.txt"), "alpha\n").unwrap();
+    let id = r.show_unloaded("a.txt");
+    // 何かの経路で検索が残っていても、読み込みの完了で終わる
+    r.run(|a| a.search.force_needle_mode(id));
+    r.run(|a| a.ensure_loaded(id, true));
+    r.settle();
+    assert_eq!(r.text(id), "alpha\n");
+    assert!(!r.run(|a| a.search.active()));
+}
+
+#[test]
+fn preview_refused_on_unloaded_md_tab() {
+    let r = R::key();
+    r.show_unloaded("a.md");
+    r.run(|a| a.cmd_preview());
+    assert_eq!(r.echo(), memo_core::editor::NOT_LOADED_USE_MSG);
+}
+
+#[test]
+fn c_g_during_remote_save_lets_the_save_finish_and_clean_up() {
+    // 保存の途中で C-g を押しても、保存は最後まで行い (一時ファイルを残さず)、結果は捨てる。
+    // 終わるまでは別の操作を始められない。タブは変更ありのまま。
+    let r = R::key();
+    let id = r.opened("a.txt", "one\n");
+    r.set_text(id, "two\n");
+    let hit = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let h = hit.clone();
+    {
+        let kn = r.env.knobs();
+        let mut k = kn.lock().unwrap();
+        k.on_write = Some(Arc::new(move |_| {
+            h.store(true, std::sync::atomic::Ordering::SeqCst)
+        }));
+        k.delay = Duration::from_millis(150);
+    }
+    let res = Flags::default();
+    r.save_start(id, false, &res);
+    let t0 = std::time::Instant::now();
+    while !hit.load(std::sync::atomic::Ordering::SeqCst) {
+        assert!(t0.elapsed() < Duration::from_secs(10));
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    r.f.ctrl("g");
+    assert_eq!(r.echo(), CANCELLED_MSG);
+    assert!(!r.busy());
+    assert_eq!(*res.borrow(), vec![false]);
+    // 裏で動いている間は、別の操作を始められない
+    assert!(!r.start());
+    assert_eq!(r.echo(), BUSY_MSG);
+    let t0 = std::time::Instant::now();
+    while r.run(|a| a.remote.worker().is_lingering()) {
+        assert!(t0.elapsed() < Duration::from_secs(10));
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(std::fs::read_to_string(r.file("a.txt")).unwrap(), "two\n");
+    let left: Vec<String> = std::fs::read_dir(r.file("a.txt").parent().unwrap())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(left, ["a.txt"]);
+    assert!(r.modified(id));
+    r.env.knobs().lock().unwrap().delay = Duration::ZERO;
+    assert!(r.start());
+    r.pump();
+}

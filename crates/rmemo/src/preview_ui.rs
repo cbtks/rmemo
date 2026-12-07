@@ -7,6 +7,7 @@
 
 use std::path::PathBuf;
 
+use memo_core::editor::NOT_LOADED_USE_MSG;
 use memo_core::osdep;
 use memo_core::preview::{
     RenderOptions, is_markdown, mermaid_src, path_to_file_uri, preview_file, render_html,
@@ -42,6 +43,10 @@ impl App {
             self.set_echo("Markdown のファイルではありません (.md / .markdown)");
             return;
         };
+        if !self.ed().is_loaded() {
+            self.set_echo(NOT_LOADED_USE_MSG);
+            return;
+        }
         let text = self.ed().text().to_string();
         let src = mermaid_src(self.os, &self.env);
         let opts = RenderOptions {

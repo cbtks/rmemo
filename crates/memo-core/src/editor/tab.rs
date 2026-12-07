@@ -26,6 +26,11 @@ pub fn autosave_due(last_change_ms: Option<u64>, now_ms: u64) -> bool {
 pub const NOT_LOADED_MSG: &str =
     "未読み込みのタブは保存できません (読み込んでから保存してください)";
 
+/// 未読み込みのタブで、本文が要る操作 (検索・置換・プレビュー) をしようとしたときのメッセージ。
+/// 元の版には無い (元は説明の本文を対象にしていた)。
+pub const NOT_LOADED_USE_MSG: &str =
+    "未読み込みのタブでは使えません (読み込んでから実行してください)";
+
 /// 新しく作る文書の改行コード (元の `new_file_newline`)。リモートは常に LF、ローカルは OS の既定。
 pub fn new_file_newline(os: Os, target: &DocPath) -> Newline {
     osdep::default_newline_for(os, target)

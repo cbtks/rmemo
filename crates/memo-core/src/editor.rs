@@ -63,9 +63,9 @@ mod tests;
 
 pub use commands::CommandCtx;
 pub use tab::{
-    AUTOSAVE_MS, AutosavePlan, AutosaveTimer, LoadState, NOT_LOADED_MSG, TAB_LABEL_MAX, TITLE_LEN,
-    autosave_due, ellipsize_label, encoding_label, new_file_newline, new_file_newline_here,
-    newline_label,
+    AUTOSAVE_MS, AutosavePlan, AutosaveTimer, LoadState, NOT_LOADED_MSG, NOT_LOADED_USE_MSG,
+    TAB_LABEL_MAX, TITLE_LEN, autosave_due, ellipsize_label, encoding_label, new_file_newline,
+    new_file_newline_here, newline_label,
 };
 
 use history::History;

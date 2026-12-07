@@ -16,7 +16,7 @@ use std::time::Instant;
 use memo_core::editor::{CommandCtx, Editor, Outcome};
 use memo_core::instance::Server;
 use memo_core::keymap::{Key, KeyInput, Keymap, NamedKey, ResultKind, Scheme};
-use memo_core::keymap::{normalize, should_swallow};
+use memo_core::keymap::{cancels_remote, normalize, should_swallow};
 use memo_core::layout::{Layout, Scroll};
 use memo_core::osdep::{self, Env, Os};
 use memo_core::selection;
@@ -745,7 +745,7 @@ impl App {
             return self.minibuffer_key(&key, input, text);
         }
         self.echo.clear();
-        if self.keymap.scheme() == Scheme::Windows && key == "C-g" && self.remote_cancel() {
+        if cancels_remote(self.keymap.scheme(), &key) && self.remote_cancel() {
             // Windows 風の表に C-g は無いが、実行中のリモートの操作は C-g でも取り消せる (元の版と同じ)
             self.keymap.reset();
             self.refresh(false);

@@ -192,11 +192,18 @@ where
 {
     let o = &ctx.opts;
     let name = hostkey::host_key_name(&tgt.host, tgt.port);
-    let entries =
-        hostkey::lookup(&ctx.known_hosts_path(), &tgt.host, tgt.port).unwrap_or_else(|e| {
+    // known_hosts 全体を読めないときは、確認を求めずに接続しない (読めない行は飛ばすだけ)
+    let entries = match hostkey::lookup(&ctx.known_hosts_path(), &tgt.host, tgt.port) {
+        Ok(v) => v,
+        Err(e) => {
             ctx.log(&format!("known_hosts を読めない: {e}"));
-            Vec::new()
-        });
+            return Err(RemoteError::ConnectError(format!(
+                "{} に接続できません: known_hosts を読めません: {e}",
+                label(tgt)
+            ))
+            .into());
+        }
+    };
     let mut cfg = Config {
         nodelay: true,
         keepalive_interval: Some(o.keepalive),

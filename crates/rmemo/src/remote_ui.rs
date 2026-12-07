@@ -584,6 +584,10 @@ impl App {
                 self.load_failed(id, &e.text);
             }
             Ok((real, doc, stamp)) => {
+                // 検索・置換が、このタブの説明の本文に対して残っていれば終える (位置が合わなくなる)
+                if self.search.active() && self.search.owner_tab() == id {
+                    self.end_active();
+                }
                 let t = &mut self.tabs[idx];
                 t.ed.remote_real = Some(real);
                 t.ed.fill_loaded(&doc, stamp);
@@ -866,7 +870,7 @@ impl App {
             None
         };
         let d2 = dest.clone();
-        let job = Job::new(move |c: JobCtx| async move {
+        let job = Job::new_shielded(move |c: JobCtx| async move {
             c.progress.say(format!("{} に接続しています...", d2.host));
             c.manager.connect(&d2).await?;
             if let Some(rec) = recorded {

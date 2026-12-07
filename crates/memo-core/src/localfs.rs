@@ -194,12 +194,12 @@ fn unquote(text: &str) -> &str {
 }
 
 /// `~` と `~/...` を、ホームに展開する。
-pub fn expanduser(text: &str, env: &Env) -> PathBuf {
+pub fn expanduser(text: &str, env: &Env, os: Os) -> PathBuf {
     if text == "~" {
         return env.home.clone();
     }
     if let Some(rest) = text.strip_prefix("~/").or_else(|| {
-        if cfg!(windows) {
+        if os == Os::Windows {
             text.strip_prefix("~\\")
         } else {
             None
@@ -234,12 +234,12 @@ pub fn abspath(p: &Path) -> PathBuf {
 ///
 /// 前後の空白と 1 組の二重引用符は外す。空ならホーム。`~` は展開し、相対パスは `cwd` から解釈する。
 /// 存在しなければ `NotFound`、ディレクトリでなければ `NotADirectory`。
-pub fn resolve_dir(text: &str, cwd: &Path, env: &Env) -> Result<PathBuf, LocalError> {
+pub fn resolve_dir(text: &str, cwd: &Path, env: &Env, os: Os) -> Result<PathBuf, LocalError> {
     let text = unquote(text);
     let p = if text.is_empty() {
         env.home.clone()
     } else {
-        cwd.join(expanduser(text, env))
+        cwd.join(expanduser(text, env, os))
     };
     let p = abspath(&p);
     let err = |kind| LocalError {
@@ -257,8 +257,8 @@ pub fn resolve_dir(text: &str, cwd: &Path, env: &Env) -> Result<PathBuf, LocalEr
 
 /// ファイル名の欄の入力をパスにする。絶対パスならそれ、`~` は展開、相対なら `cwd` と結合。
 /// 前後の空白と 1 組の二重引用符は外す (末尾の `.` は残す。`abspath` は通さない)。
-pub fn target_path(name: &str, cwd: &Path, env: &Env) -> PathBuf {
-    cwd.join(expanduser(unquote(name), env))
+pub fn target_path(name: &str, cwd: &Path, env: &Env, os: Os) -> PathBuf {
+    cwd.join(expanduser(unquote(name), env, os))
 }
 
 /// 種類が「テキスト」(`text`) で、拡張子が無く、末尾が `.` でなければ `.txt` を足す。
@@ -443,8 +443,28 @@ mod tests {
     fn resolve_dir_empty_is_home() {
         let t = root();
         let env = home(t.path());
-        assert_eq!(resolve_dir("", t.path(), &env).unwrap(), env.home);
-        assert_eq!(resolve_dir("  ", t.path(), &env).unwrap(), env.home);
+        assert_eq!(
+            resolve_dir("", t.path(), &env, Os::current()).unwrap(),
+            env.home
+        );
+        assert_eq!(
+            resolve_dir("  ", t.path(), &env, Os::current()).unwrap(),
+            env.home
+        );
+    }
+
+    #[test]
+    fn expanduser_backslash_only_on_windows() {
+        let env = Env::new(PathBuf::from("/h"));
+        assert_eq!(
+            expanduser("~\\x", &env, Os::Windows),
+            PathBuf::from("/h").join("x")
+        );
+        assert_eq!(expanduser("~\\x", &env, Os::Linux), PathBuf::from("~\\x"));
+        assert_eq!(
+            expanduser("~/x", &env, Os::Linux),
+            PathBuf::from("/h").join("x")
+        );
     }
 
     #[test]
@@ -452,9 +472,12 @@ mod tests {
         let t = root();
         let env = home(t.path());
         fs::create_dir(env.home.join("docs")).unwrap();
-        assert_eq!(resolve_dir("~", t.path(), &env).unwrap(), env.home);
         assert_eq!(
-            resolve_dir("~/docs", t.path(), &env).unwrap(),
+            resolve_dir("~", t.path(), &env, Os::current()).unwrap(),
+            env.home
+        );
+        assert_eq!(
+            resolve_dir("~/docs", t.path(), &env, Os::current()).unwrap(),
             env.home.join("docs")
         );
     }
@@ -466,11 +489,17 @@ mod tests {
         make(t.path(), &["a"], &[]);
         fs::create_dir(t.path().join("a/b")).unwrap();
         let cwd = t.path().join("a");
-        assert_eq!(resolve_dir("b", &cwd, &env).unwrap(), t.path().join("a/b"));
-        assert_eq!(resolve_dir("..", &cwd, &env).unwrap(), t.path());
+        assert_eq!(
+            resolve_dir("b", &cwd, &env, Os::current()).unwrap(),
+            t.path().join("a/b")
+        );
+        assert_eq!(
+            resolve_dir("..", &cwd, &env, Os::current()).unwrap(),
+            t.path()
+        );
         let abs = t.path().join("a/b");
         assert_eq!(
-            resolve_dir(abs.to_str().unwrap(), t.path(), &env).unwrap(),
+            resolve_dir(abs.to_str().unwrap(), t.path(), &env, Os::current()).unwrap(),
             abs
         );
     }
@@ -479,7 +508,7 @@ mod tests {
     fn resolve_dir_missing_and_file() {
         let t = root();
         let env = home(t.path());
-        let err = resolve_dir("nope", t.path(), &env).unwrap_err();
+        let err = resolve_dir("nope", t.path(), &env, Os::current()).unwrap_err();
         assert_eq!(err.err.kind(), io::ErrorKind::NotFound);
         assert_eq!(err.path, t.path().join("nope"));
         assert_eq!(
@@ -487,7 +516,7 @@ mod tests {
             format!("見つかりません: {}", t.path().join("nope").display())
         );
         make(t.path(), &[], &["f.txt"]);
-        let err = resolve_dir("f.txt", t.path(), &env).unwrap_err();
+        let err = resolve_dir("f.txt", t.path(), &env, Os::current()).unwrap_err();
         assert_eq!(err.err.kind(), io::ErrorKind::NotADirectory);
         assert!(err.describe().starts_with("フォルダーではありません: "));
     }
@@ -501,11 +530,14 @@ mod tests {
         for wrap in ["  {}  ", "\"{}\"", " \"{}\" ", "\" {} \"", "\t\"{}\"\n"] {
             let abs = wrap.replace("{}", target.to_str().unwrap());
             assert_eq!(
-                resolve_dir(&abs, Path::new("/unused"), &env).unwrap(),
+                resolve_dir(&abs, Path::new("/unused"), &env, Os::current()).unwrap(),
                 target
             );
             let rel = wrap.replace("{}", "a b");
-            assert_eq!(resolve_dir(&rel, t.path(), &env).unwrap(), target);
+            assert_eq!(
+                resolve_dir(&rel, t.path(), &env, Os::current()).unwrap(),
+                target
+            );
         }
     }
 
@@ -513,7 +545,10 @@ mod tests {
     fn resolve_dir_empty_quotes_is_home() {
         let t = root();
         let env = home(t.path());
-        assert_eq!(resolve_dir(" \"\" ", t.path(), &env).unwrap(), env.home);
+        assert_eq!(
+            resolve_dir(" \"\" ", t.path(), &env, Os::current()).unwrap(),
+            env.home
+        );
     }
 
     #[test]
@@ -521,7 +556,7 @@ mod tests {
         let t = root();
         let env = home(t.path());
         let text = format!("\"\"{}\"\"", t.path().display());
-        let err = resolve_dir(&text, t.path(), &env).unwrap_err();
+        let err = resolve_dir(&text, t.path(), &env, Os::current()).unwrap_err();
         assert_eq!(err.err.kind(), io::ErrorKind::NotFound);
     }
 
@@ -531,13 +566,23 @@ mod tests {
         let env = home(t.path());
         let other = t.path().join("x/a.txt");
         assert_eq!(
-            target_path(other.to_str().unwrap(), &t.path().join("cwd"), &env),
+            target_path(
+                other.to_str().unwrap(),
+                &t.path().join("cwd"),
+                &env,
+                Os::current()
+            ),
             other
         );
-        assert_eq!(target_path("a.txt", t.path(), &env), t.path().join("a.txt"));
+        assert_eq!(
+            target_path("a.txt", t.path(), &env, Os::current()),
+            t.path().join("a.txt")
+        );
         // 末尾の '.' を落とさない (complete_txt の規則のため)
         assert_eq!(
-            target_path("a.", t.path(), &env).to_str().unwrap(),
+            target_path("a.", t.path(), &env, Os::current())
+                .to_str()
+                .unwrap(),
             format!("{}{}a.", t.path().display(), std::path::MAIN_SEPARATOR)
         );
     }
@@ -549,12 +594,17 @@ mod tests {
         let full = t.path().join("x y/a.txt");
         for wrap in ["  {}  ", "\"{}\"", " \"{}\" ", "\" {} \""] {
             let abs = wrap.replace("{}", full.to_str().unwrap());
-            assert_eq!(target_path(&abs, t.path(), &env), full);
+            assert_eq!(target_path(&abs, t.path(), &env, Os::current()), full);
             let rel = wrap.replace("{}", "a.txt");
-            assert_eq!(target_path(&rel, t.path(), &env), t.path().join("a.txt"));
+            assert_eq!(
+                target_path(&rel, t.path(), &env, Os::current()),
+                t.path().join("a.txt")
+            );
             let dot = wrap.replace("{}", "a.");
             assert_eq!(
-                target_path(&dot, t.path(), &env).to_str().unwrap(),
+                target_path(&dot, t.path(), &env, Os::current())
+                    .to_str()
+                    .unwrap(),
                 format!("{}{}a.", t.path().display(), std::path::MAIN_SEPARATOR)
             );
         }
@@ -565,7 +615,7 @@ mod tests {
         let t = root();
         let env = home(t.path());
         assert_eq!(
-            target_path("~/a.txt", t.path(), &env),
+            target_path("~/a.txt", t.path(), &env, Os::current()),
             env.home.join("a.txt")
         );
     }

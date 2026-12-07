@@ -97,14 +97,6 @@ pub fn saved_text(p: &str, replaced: usize, to_utf8: bool) -> String {
 }
 
 /// 名前を付けて保存の初めの名前 (無名タブの見出しから作る)。`windows` なら、ファイル名に使えない
-/// `posixpath.dirname` (リモートの場所の親)。
-fn remote_dirname(p: &str) -> String {
-    match p.rfind('/') {
-        Some(0) | None => "/".to_string(),
-        Some(i) => p[..i].to_string(),
-    }
-}
-
 /// 文字 (`\ / : * ? " < > |` と制御文字) をすべて `_` にする。そうでなければ `/` だけ。
 pub fn suggest_name(title: &str, windows: bool) -> String {
     let t: String = title
@@ -119,6 +111,14 @@ pub fn suggest_name(title: &str, windows: bool) -> String {
         })
         .collect();
     format!("{t}.txt")
+}
+
+/// `posixpath.dirname` (リモートの場所の親)。
+fn remote_dirname(p: &str) -> String {
+    match p.rfind('/') {
+        Some(0) | None => "/".to_string(),
+        Some(i) => p[..i].to_string(),
+    }
 }
 
 impl App {

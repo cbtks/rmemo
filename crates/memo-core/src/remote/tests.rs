@@ -316,6 +316,58 @@ async fn changed_host_key_refuses_connection() {
 }
 
 #[tokio::test]
+async fn unparsable_known_hosts_line_does_not_hide_mismatch() {
+    let t = T::new();
+    t.env.clear_known_hosts();
+    let other = russh::keys::PrivateKey::random(&mut rand::rng(), russh::keys::Algorithm::Ed25519)
+        .unwrap()
+        .public_key()
+        .clone();
+    let host = format!("[127.0.0.1]:{}", t.env.port());
+    let mut text: Vec<u8> = Vec::new();
+    text.extend(
+        format!("{host} sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29t\n")
+            .as_bytes(),
+    );
+    text.extend(b"\xff\xfe broken line\n");
+    text.extend(format!("{}\n", t.env.known_hosts_line(&other)).as_bytes());
+    std::fs::write(t.env.known_hosts_path(), text).unwrap();
+    t.p.set_confirm(true); // 尋ねられても承認する (尋ねたら失敗)
+    let e = exists(&t.mgr(), &t.loc(), "/").await.unwrap_err();
+    assert!(matches!(e, RemoteError::HostKeyMismatch { .. }), "{e:?}");
+    assert!(t.p.confirms().is_empty());
+}
+
+#[tokio::test]
+async fn non_utf8_line_elsewhere_keeps_known_host() {
+    let t = T::new();
+    t.env.clear_known_hosts();
+    std::fs::write(t.env.known_hosts_path(), b"\xff\xfe\n").unwrap();
+    t.env.trust();
+    assert!(
+        exists(&t.mgr_noprompt(), &t.loc(), "/home/user")
+            .await
+            .unwrap()
+    );
+}
+
+#[tokio::test]
+async fn unreadable_known_hosts_refuses_without_prompt() {
+    let t = T::new();
+    std::fs::remove_file(t.env.known_hosts_path()).unwrap();
+    std::fs::create_dir(t.env.known_hosts_path()).unwrap(); // 読めない
+    t.p.set_confirm(true);
+    let e = exists(&t.mgr(), &t.loc(), "/").await.unwrap_err();
+    match &e {
+        RemoteError::ConnectError(m) => assert!(m.contains("known_hosts を読めません"), "{m}"),
+        e => panic!("{e:?}"),
+    }
+    assert!(t.p.confirms().is_empty());
+    let (_, key, pw) = t.knobs_counts();
+    assert_eq!((key, pw), (0, 0));
+}
+
+#[tokio::test]
 async fn hashed_known_hosts_entry() {
     let t = T::new();
     t.env.clear_known_hosts();
@@ -1377,4 +1429,22 @@ async fn logger_never_gets_passphrases() {
     exists(&t.mgr(), &t.loc(), "/home/user").await.unwrap();
     let joined = t.joined_logs();
     assert!(!joined.contains("very-secret-phrase") && !joined.contains("bad-phrase-abc"));
+}
+
+#[test]
+fn is_dead_classification() {
+    use super::is_dead;
+    use russh_sftp::client::error::Error as E;
+    assert!(is_dead(&E::IO("broken pipe".into())));
+    assert!(is_dead(&E::UnexpectedPacket));
+    assert!(is_dead(&E::UnexpectedBehavior("session closed".into())));
+    assert!(is_dead(&E::UnexpectedBehavior("sender dropped".into())));
+    assert!(is_dead(&E::UnexpectedBehavior("SendError: x".into())));
+    assert!(is_dead(&E::UnexpectedBehavior("RecvError: x".into())));
+    // realpath が名前を返さない、などのサーバーの返事の異常は、接続を捨てない
+    assert!(!is_dead(&E::UnexpectedBehavior("no file".into())));
+    assert!(!is_dead(&E::UnexpectedBehavior(
+        "Packet Some(3) for unknown recipient".into()
+    )));
+    assert!(!is_dead(&E::Timeout));
 }

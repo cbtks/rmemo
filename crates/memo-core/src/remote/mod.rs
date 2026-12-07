@@ -659,9 +659,20 @@ impl RemoteManager {
     }
 }
 
+/// 接続が使えなくなったことを示すエラーか (張り直して再実行する)。
+///
+/// `UnexpectedBehavior` は russh-sftp (版を固定している) が、セッションの終わり (チャネルが閉じた) のほかに、
+/// 「realpath が名前を返さない」といったサーバーの返事の異常にも使う。後者で接続を捨てると、
+/// 無駄な再接続と「接続が切れました」の誤った表示になるので、前者だけを数える。
+/// (SSH の接続そのものが閉じている場合は、呼び出し側が `Live::alive` で見る。)
 fn is_dead(e: &SftpError) -> bool {
     match e {
-        SftpError::IO(_) | SftpError::UnexpectedBehavior(_) | SftpError::UnexpectedPacket => true,
+        SftpError::IO(_) | SftpError::UnexpectedPacket => true,
+        SftpError::UnexpectedBehavior(m) => {
+            ["session closed", "sender dropped", "SendError", "RecvError"]
+                .iter()
+                .any(|p| m.starts_with(p))
+        }
         SftpError::Status(s) => matches!(
             s.status_code,
             StatusCode::NoConnection | StatusCode::ConnectionLost

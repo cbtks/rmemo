@@ -208,6 +208,16 @@ static WINDOWS_MINIBUFFER_KEYS: MinibufferKeys = MinibufferKeys {
     edit: &["C-v", "C-c", "C-x", "C-a", "C-z", "C-y"],
 };
 
+/// 実行中のリモートの操作を取り消すキーか。Emacs 風では `keyboard-quit` (C-g) が兼ねる。
+/// Windows 風の表に C-g の割り当ては無いが、実行中のリモートの操作だけは C-g でも取り消せる
+/// (元の `window.py` の `_on_key` と同じ)。表 (`bindings`) には入れない。
+pub fn cancels_remote(scheme: Scheme, key: &str) -> bool {
+    match scheme {
+        Scheme::Emacs => false, // keyboard-quit のコマンドで取り消す
+        Scheme::Windows => key == "C-g",
+    }
+}
+
 /// コマンド名 → 表示名 (ヘルプとメニュー用)。元の `COMMAND_LABELS` と同じ並び。
 /// `newline` と `kill-line` には表示名が無い (元の版も同じ。ヘルプではコマンド名を出す)。
 pub const COMMAND_LABELS: &[(&str, &str)] = &[
@@ -664,6 +674,15 @@ impl Keymap {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn remote_cancel_key_is_c_g_only_on_windows_scheme() {
+        assert!(cancels_remote(Scheme::Windows, "C-g"));
+        assert!(!cancels_remote(Scheme::Windows, "ESC"));
+        assert!(!cancels_remote(Scheme::Emacs, "C-g")); // keyboard-quit が受ける
+        // 表には C-g を足さない
+        assert!(!Scheme::Windows.bindings().iter().any(|(k, _)| *k == "C-g"));
+    }
+
     use super::*;
 
     fn ch(c: char, ctrl: bool, alt: bool, shift: bool) -> KeyInput {
