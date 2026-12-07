@@ -132,7 +132,7 @@
 
 ## 方式
 
-### 決定済み (この計画での提案。S2 で利用者がまとめて確認する)
+### 決定済み (計画で提案し、2026-12-07 S2 で利用者が承認)
 
 - **場所の型**: memo-core に `enum DocPath { Local(PathBuf), Remote(RemoteLocation) }` を作り、`Editor.path` などを置き換える。
   - 文字列での形は `/ssh:...`。`session.json` の形式は変えない。
@@ -148,15 +148,27 @@
 - **テスト用の SFTP サーバー**: Rust で、元の `tests/sftp_server.py` と同じ機能のものを作る (russh を選んだ場合は russh のサーバーと russh-sftp のサーバーを使う)。
   - memo-core の feature `testkit` の後ろに置き、rmemo の dev-dependency からも使う。
   - ローカルのループバックで動くので、CI の Ubuntu と Windows の両方で動く。
+- **`~/.ssh/config` の解析**: `russh-config` は使わず、memo-core に自前のパーサーを置く (S2 で追加)。
+  - 理由: `russh-config` は Host の一覧を返せない。行末のコメント、`=` の区切り、`Include` を扱えない。環境変数で隔離できない (`parse_home`)。
+- **版の固定**: `russh` と `russh-sftp` は `=` で固定する (S2 で追加)。CLAUDE.md に、Slint と同じ注記を足す。
+- **nodelay**: クライアントの `client::Config` と、テスト用サーバーの `server::Config` の両方で、`nodelay: true` にする。両方で設定しないと、1 回の操作に約 43ms かかった (S2 で判明)。
 
-### 未決 (S2 で利用者が決める)
+### 決定 (2026-12-07 S2 で利用者が決定)
+
+- A: **(1) 両方の OS で使う。**
+- B: **(1) russh 0.66.1 + russh-sftp 4.0.0。**
+- D: **ring** (`default-features = false`)。features は `ring`、`flate2`、`cipher-aes-ctr`、`cipher-aes-gcm`、`kex-dh`、`kex-ecdh`、`key-ecdsa`、`key-rsa`、`key-encryption`、`hash-sha1`。
+- C: **(1) 自作のダイアログ** (ローカルとリモートのタブ。rfd をやめる)。
+- Windows 向けのクロスチェック: 利用者が `gcc-mingw-w64-x86-64` を導入する。ring は C のコードを含むので、mingw のコンパイラが要る。CLAUDE.md の手順に書き足す (S18)。
+
+比べた候補 (記録として残す):
 
 | 論点 | 候補 | 推奨 |
 |---|---|---|
 | A. Ubuntu 版でも使えるようにするか | (1) 両方の OS で使う。<br>(2) Windows 版だけにする (元の版と同じ)。 | **(1)**。CLAUDE.md の方針「OS 差は新規文書の改行だけ」に合う。実装は OS に依存しないので、手間はほぼ増えない。 |
 | B. SSH の crate | (1) russh + russh-sftp。<br>(2) ssh2 (libssh2)。<br>(3) OpenSSH のコマンドを呼ぶ。 | **(1)**。主な理由は次の 3 つ。<br>- すべて Rust で書かれ、C の依存が無い。<br>- サーバーがあるので、自動のテストを両方の OS の CI で動かせる。<br>- エージェントは Windows の名前付きパイプにも対応している。<br>欠点は 3 つ。tokio が依存に入る。aws-lc-rs のビルドに cmake か NASM が要ることがある (`ring` に替えれば避けられる)。API の変更が多い。 |
 | C. ファイルのダイアログ | (1) 元の版と同じ、自作のダイアログにする (Slint)。ローカルとリモートのタブを持ち、rfd をやめる。<br>(2) ローカルは rfd のまま使う。リモートだけの自作ダイアログを足し、「開く」のときにどちらかを選ばせる。<br>(3) リモートは場所の文字列をミニバッファに打って開く。ダイアログは作らない。 | **(1)**。元の版 (#36) に合わせる。両方の OS で同じ動きになる。規模はいちばん大きく、元の版で 923 行ある。(2) は操作が元の版と変わる。(3) はリモートの一覧が無く、元の版の機能に届かない。 |
-| D. `aws-lc-rs` と `ring` (B が (1) のとき) | 既定 (aws-lc-rs) か ring か | S2 の試作でビルドの要件 (CI の Windows、`x86_64-pc-windows-gnu` のクロスチェック) を確かめてから決める。 |
+| D. `aws-lc-rs` と `ring` (B が (1) のとき) | 既定 (aws-lc-rs) か ring か | **ring**。機能は同じ。Windows (MSVC) で NASM が要らない。サイズの差は約 0.15 MB (S2)。 |
 
 ## 仕様
 
@@ -270,7 +282,7 @@
   - ステータスバーの文字コードは空にする。
 - 場所の書き方が不正なら、「場所が不正なため復元しませんでした: ...」と出す。
 
-### ファイルのダイアログ (未決 C が (1) の場合。`windows:memo/tkui/filedialog.py`)
+### ファイルのダイアログ (決定 C (1)。`windows:memo/tkui/filedialog.py`)
 
 - 開くと名前を付けて保存に共通。
   - タブは「ローカル」と「リモート」。Ctrl+Tab で切り替える。
@@ -307,9 +319,9 @@
 
 ### 元の版との違い (意図したもの)
 
-- 未決 A が (1) なら、Ubuntu でも使える。
+- Ubuntu でも使える (決定 A)。
 - paramiko が無いとき (`RemoteUnavailable`) の動きは無い。必ず組み込むため。
-- 未決 B が (1) なら、C-g で取り消したとき、待っている I/O を実際に中断できる。元の版は、時間切れまで作業スレッドが残った。
+- C-g で取り消したとき、待っている I/O を実際に中断できる。元の版は、時間切れまで作業スレッドが残った。
   - 文言と、その後の動き (結果を捨てる) は同じ。
 - `gcguard` は要らない (Python と Tk に固有の問題への対策のため)。
 
@@ -317,16 +329,14 @@
 
 ### 対象
 
-- 上の「仕様」のすべて (未決 A〜D の決定に従う)。
+- 上の「仕様」のすべて (決定 A〜D に従う)。
 - 元の版の test_location、test_remote、test_tk_remote、test_tk_filedialog のうち、GUI に依存しないもの。Slint で再現できるものも移す。
 - README、CLAUDE.md の更新。
 
 ### 非スコープ
 
 - **コマンドラインと二重起動の転送での `/ssh:...`**: 元の版でも非スコープで、別の issue (#34) になっている。
-  - ただし、`/ssh:` で始まる引数を `abspath` や `normpath` で壊してローカルのパスとして開くことは避けたい。
-  - 避けるなら、S11 で「`/ssh:` で始まる引数は、開かずにエコーで知らせる」ようにする。
-  - どう扱うかは未決事項に挙げる。
+  - 決定 (2026-12-07 利用者): 元の版と同じく、ローカルのパスとして扱う (いまの動きを変えない)。
 - **ProxyCommand**: 元の版でも対応していない。エラーで知らせる。
 - **`~/.ssh/config` の、上の 6 つ以外のキー** (`Match`、`Include`、`IdentitiesOnly`、`UserKnownHostsFile` など): 元の版と同じ。
 - **外部での変更の自動の検知** (フォーカスが戻ったときや定期的に確かめる): ローカルでも行っていない。
@@ -346,7 +356,7 @@
   - `docs/issue/2/PLANS.md` をコミットする。メッセージは `remote-ssh の対応計画を追加 (#2)`。
 - 完了条件: `git status` がクリーンで、`feature/issue2-remote-ssh` にいる。
 
-### S2. 方式の試作と決定  [ ] 未着手
+### S2. 方式の試作と決定  [x] 完了
 - 担当: general-purpose (試作) とメイン (結果の提示)
 - 依存: S1
 - 対象:
@@ -409,7 +419,7 @@
 ### S4. memo-core: ssh_config  [ ] 未着手
 - 担当: general-purpose
 - 依存: S3
-- 対象: `crates/memo-core/src/sshconfig.rs` (新規。S2 で russh-config を使うと決めたら、その薄い包みにする)
+- 対象: `crates/memo-core/src/sshconfig.rs` (新規。自前のパーサー。S2 の決定により russh-config は使わない)
 - 作業:
   - 次の解決を、元の `remote.py:309-351` と同じ結果になるように作る。
     - `HostName`、`User`、`Port`、`IdentityFile` (`~` を展開する)
@@ -455,7 +465,7 @@
 - 依存: S4、S5
 - 対象: `crates/memo-core/src/remote/{mod.rs,connect.rs,auth.rs,hostkey.rs}` (新規)
 - 作業:
-  - 秘密と確認の入力を、trait `Prompter` で受け取る (`ask_secret(kind, prompt) -> Option<String>`、`confirm_host_key(name, key_type, fingerprint) -> bool`)。秘密は使ったら消す (`zeroize` を使うかは S2 で決める)。
+  - 秘密と確認の入力を、trait `Prompter` で受け取る (`ask_secret(kind, prompt) -> Option<String>`、`confirm_host_key(name, key_type, fingerprint) -> bool`)。秘密は使ったら消す (`zeroize` を使うかは S6 で判断し、進捗ログに残す)。
   - 仕様の「接続」節をすべて実装する。
     - 時間の制限
     - 認証の順と回数
@@ -587,7 +597,7 @@
     - 外部での変更の検知
     - 自動保存の対象外にすること
   - ローカルの `same_path` は、リモートを含むときは false を返す。
-  - 未決事項 1 の決定に従い、`startup.rs` と `instance.rs` で `/ssh:` の引数を扱う。
+  - コマンドラインと二重起動の `/ssh:` の引数は、決定 (元の版と同じ) に従い、ローカルのパスとして扱う。`startup.rs` と `instance.rs` は変えない。
   - テスト (`rmemo/src/tests_remote.rs`、新規): test_tk_remote.py の、開くと保存に関わる部分を、testkit のサーバーを相手に移す。
 - 完了条件: `cargo test -p rmemo tests_remote` が PASS する。
 
@@ -611,7 +621,7 @@
 ### S13. UI: ファイルのダイアログ  [ ] 未着手
 - 担当: general-purpose
 - 依存: S12
-- 対象: 未決 C の決定に従う。(1) の場合は次のとおり。
+- 対象: 決定 C (1) に従う。
   - `rmemo/src/filedialog.rs` (新規)
   - `ui/filedialog.slint` (新規)
   - memo-core に一覧の GUI 非依存の部分 (`localfs.rs`。元の `localfs.py` に当たる)
@@ -634,7 +644,7 @@
   - `cargo clippy --workspace --all-targets --target x86_64-pc-windows-gnu -- -D warnings` が通るようにする。
   - Windows でのエージェント (名前付きパイプ) と、`%USERPROFILE%\.ssh` の解決を確かめる。
   - push する前に、ブランチの CI を回す。push は S1 のブランチへ行い、PR はまだ作らない。
-- 完了条件: クロスチェックが通る。
+- 完了条件: クロスチェックが通る (利用者が `gcc-mingw-w64-x86-64` を導入したあと)。
 - ⏸ 利用者確認: CI のために作業ブランチを push してよいか (初回だけ)。
 
 ### S15. テスト全件と静的確認  [ ] 未着手
@@ -730,19 +740,17 @@
 
 ### 未決事項
 
-1. **未決 A〜D** (「方式」節)。S2 で利用者が決める。
-2. **コマンドラインと二重起動での `/ssh:` の引数**: 次の 3 つの案がある。
-   - (a) 元の版と同じく、ローカルのパスとして扱う (結果はたいてい「見つかりません」)。
-   - (b) 開かずに、「コマンドラインからリモートの場所は開けません」とエコーで知らせる。
-   - (c) この issue で開けるようにする (元の #34 を取り込む)。
-   - 推奨は (b)。小さな変更で、誤解を招かない。S2 で決める。
+1. ~~未決 A〜D~~ → 2026-12-07 S2 で決定 (「方式」節)。
+2. ~~コマンドラインと二重起動での `/ssh:` の引数~~ → 2026-12-07 S2 で決定。(a) 元の版と同じく、ローカルのパスとして扱う。
 3. **進捗の文言がキー入力で消えない仕組み**: 元の Tk 版では、エコーがキー入力で消えたかを確かめていない。S10 で元の版の動きを確かめてから合わせる。
 4. **`remote_last.local_dir` の扱い**: Windows の Python 版が書いた `C:\...` を、Ubuntu で読んだときにどうするか。案は「存在しなければ無視する」。
 
 ### リスク
 
 - **russh の API の変更が多い**: 版を `=` で固定し、CLAUDE.md の「Slint の固定」と同じ注記を足す。
-- **ビルドの要件**: aws-lc-rs は、環境によっては cmake や NASM を要る。S2 で確かめ、要るなら `ring` に替える。
+- **ビルドの要件**: ring を選んだ (S2)。ring は C のコードを含むので、Windows 向けのクロスチェックに mingw-w64 が要る。CI の windows-latest (MSVC) では、NASM は要らない見込み。S14 で確かめる。
+- **known_hosts のパターン**: `check_known_hosts_path` は完全一致だけを扱う。`*`、`?`、`!`、`@cert-authority`、`@revoked` は扱わない (S2)。元の paramiko の `HostKeys` の動きと比べ、差があれば S6 で補うか、進捗ログに残す。
+- **誤ったパスフレーズのエラー**: 鍵の形式ごとに違う (OpenSSH 形式は `SshKey(Crypto)`、PEM は `Unpad`)。S6 で両方を「パスフレーズが違う」と扱う。
 - **tokio と Slint の同居**: tokio はワーカースレッドの中に閉じ込める。Slint のイベントループとは、チャネルとタイマーだけでつなぐ。
 - **テスト用のサーバーの Windows 対応**: POSIX の mode と uid を仮想で持つ必要がある。CI の Windows でだけ失敗する恐れがあるので、S14 で早めに CI を回す。
 - **規模**: 元の版は、実装が約 2,600 行、テストが約 2,600 行ある。ステップは、各々をコミットできる単位に分けた。S13 (ダイアログ) は最も大きいので、必要なら S13a (ローカル) と S13b (リモート) に分ける。
@@ -755,8 +763,35 @@
 ## 進捗ログ
 
 - 2026-12-07 S1: 作業ブランチ `feature/issue2-remote-ssh` を main (`14498f4`) から作り、PLANS.md をコミットした。
+- 2026-12-07 S2: russh 0.66.1 と russh-sftp 4.0.0 で試作した (リポジトリの外。aws-lc-rs 版と ring 版の両方で、全テストが PASS)。
+  - 確かめたこと:
+    - 同じプロセスの中のサーバーへの、パスワードと公開鍵の認証。テスト用サーバーは約 300 行。
+    - SFTP の操作: stat、read、write、`posix_rename`、`canonicalize`、`read_dir`、`symlink_metadata`、`set_metadata`。
+      - サーバーが拡張を広告しないと、`posix_rename` は `Ok(false)` を返す。
+    - known_hosts: 平文、ハッシュ化した行、`[host]:port`。鍵の不一致は `Error::KeyChanged`。
+    - ProxyJump: `channel_open_direct_tcpip` から `connect_stream` につなぐ。
+    - 暗号化された鍵: `KeyIsEncrypted` と、誤ったパスフレーズを区別できる。
+    - 一時ソケットの ssh-agent を経由した認証。
+    - `tokio::select!` で取り消せ、取り消したあともセッションを使える。`SftpSession::set_timeout` が効く。
+  - 分かったこと:
+    - `russh-config` は Host の一覧を返せず、行末のコメントを扱えない。
+    - nodelay を両側で設定しないと、1 回の操作に約 43ms かかる。
+    - `AgentClient::connect_env` は Unix だけにある。Windows は `connect_named_pipe` か `connect_pageant`。
+    - ring と aws-lc-rs のどちらでも、Linux のビルドに追加のパッケージは要らない。
+    - windows-gnu のクロスチェックには、mingw-w64 が要るようになる。
+    - 最小のクライアントで比べたサイズの増分は、ring が +1.78 MB、aws-lc-rs が +1.93 MB。
+    - tokio 1.54.1 は、すでに Cargo.lock にある。
+    - 新しい依存のライセンスは Apache-2.0、MIT、BSD-3-Clause、ISC などで、GPL 系は無い。
+  - 利用者の決定:
+    - A は両方の OS。
+    - B は russh、D は ring。
+    - C は自作のダイアログ。
+    - コマンドラインの `/ssh:` は、元の版と同じ扱い。
+    - 提案の 4 項目と、自前の config のパーサー、版の `=` での固定を承認した。
+    - mingw は利用者が導入する。
 
 ## 改訂履歴
 
 - 2026-12-07 初版
 - 2026-12-07 利用者が承認
+- 2026-12-07 S2 の決定を反映した (方式の決定 A〜D、コマンドラインの `/ssh:`、自前の config のパーサー、版の固定、nodelay、リスク 3 件の追加)
