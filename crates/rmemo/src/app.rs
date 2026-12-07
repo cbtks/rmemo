@@ -209,7 +209,7 @@ pub struct App {
     pub(crate) strip_first: usize,
     pub(crate) strip_follow: bool,
     pub(crate) tab_widths: HashMap<String, f32>,
-    pub(crate) last_tabs: Vec<(String, u32, bool, usize)>,
+    pub(crate) last_tabs: Vec<(String, u32, bool, usize, String)>,
     // ミニバッファと、それを使う検索・置換 (isearch_ui.rs)
     pub(crate) mb_visible: bool,
     pub(crate) search: SearchUi,

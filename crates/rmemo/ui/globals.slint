@@ -24,6 +24,8 @@ export struct TabItem {
     width: length,
     selected: bool,
     index: int,
+    // ホバーしたときに出す場所 (ローカルはパス、リモートは host:path。無名は空)
+    tip: string,
 }
 
 export global Pal {

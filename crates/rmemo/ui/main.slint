@@ -97,6 +97,8 @@ export component MainWindow inherits Window {
     // ---- ステータスバー ----
     in property <string> echo;
     in property <string> pos-text;
+    // リモートのタブの場所 (host:path)。ローカルのタブでは空で、出さない
+    in property <string> location-text;
     in property <string> newline-text;
     in property <string> encoding-text;
 
@@ -389,6 +391,12 @@ export component MainWindow inherits Window {
                             horizontal-stretch: 1;
                             overflow: elide;
                             wrap: no-wrap;
+                            vertical-alignment: center;
+                        }
+
+                        if root.location-text != "": Text {
+                            text: root.location-text;
+                            color: Pal.bar-fg;
                             vertical-alignment: center;
                         }
 

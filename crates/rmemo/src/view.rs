@@ -83,7 +83,19 @@ impl App {
         let (l, c) = t.ed.status_pos();
         ui.set_pos_text(format!("行 {l}, 列 {c}").into());
         ui.set_newline_text(newline_label(t.ed.newline).into());
-        ui.set_encoding_text(encoding_label(t.ed.encoding).into());
+        // 未読み込みのタブは文字コードがまだ分からないので出さない
+        let enc = if t.ed.is_loaded() {
+            encoding_label(t.ed.encoding)
+        } else {
+            ""
+        };
+        ui.set_encoding_text(enc.into());
+        // リモートのタブだけ、場所を出す (ローカルでは隠す)
+        let loc = match &t.ed.path {
+            Some(p @ memo_core::location::DocPath::Remote(_)) => p.display_full(),
+            _ => String::new(),
+        };
+        ui.set_location_text(loc.into());
         ui.set_echo(self.echo.as_str().into());
         ui.set_window_title(format!("rmemo — {}", t.ed.display_title()).into());
     }

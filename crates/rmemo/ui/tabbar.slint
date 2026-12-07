@@ -136,6 +136,29 @@ export component TabBar inherits Rectangle {
                         }
                     }
 
+                    if tab.tip != "": Tooltip {
+                        Rectangle {
+                            background: Pal.entry-bg;
+                            border-width: 1px;
+                            border-color: Pal.border;
+
+                            Text {
+                                x: 4px;
+                                y: 2px;
+                                text: tab.tip;
+                                color: Pal.fg;
+                            }
+
+                            width: tab-tip-measure.preferred-width + 8px;
+                            height: tab-tip-measure.preferred-height + 4px;
+
+                            tab-tip-measure := Text {
+                                visible: false;
+                                text: tab.tip;
+                            }
+                        }
+                    }
+
                     Text {
                         x: 10px;
                         width: parent.width - 10px - 26px;

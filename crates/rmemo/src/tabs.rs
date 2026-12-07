@@ -66,13 +66,14 @@ impl App {
         ui.set_tabs_can_left(can_left);
         ui.set_tabs_can_right(can_right);
 
+        let tips: Vec<String> = self.tabs.iter().map(|t| tab_tip(&t.ed)).collect();
         let items: Vec<(String, f32, bool, usize)> = shown
             .iter()
             .map(|&i| (labels[i].clone(), widths[i], i == self.cur, i))
             .collect();
-        let key: Vec<(String, u32, bool, usize)> = items
+        let key: Vec<(String, u32, bool, usize, String)> = items
             .iter()
-            .map(|(l, w, s, i)| (l.clone(), w.to_bits(), *s, *i))
+            .map(|(l, w, s, i)| (l.clone(), w.to_bits(), *s, *i, tips[*i].clone()))
             .collect();
         if key != self.last_tabs {
             self.last_tabs = key;
@@ -81,6 +82,7 @@ impl App {
                 width: *width,
                 selected: *selected,
                 index: *index as i32,
+                tip: tips[*index].as_str().into(),
             };
             replace_model(&self.tab_model, items.iter().map(to_item).collect());
             let all: Vec<TabItem> = labels
@@ -91,6 +93,7 @@ impl App {
                     width: widths[i],
                     selected: i == self.cur,
                     index: i as i32,
+                    tip: "".into(),
                 })
                 .collect();
             replace_model(&self.all_tab_model, all);
@@ -123,6 +126,14 @@ impl App {
         }
         self.select_tab(n as usize);
     }
+}
+
+/// タブのツールチップ (場所。ローカルはパス、リモートは `display_full`。無名は出さない)。
+pub(crate) fn tab_tip(ed: &memo_core::editor::Editor) -> String {
+    ed.path
+        .as_ref()
+        .map(memo_core::location::DocPath::display_full)
+        .unwrap_or_default()
 }
 
 fn replace_model(model: &slint::VecModel<TabItem>, items: Vec<TabItem>) {
