@@ -634,7 +634,7 @@
   - テスト (`rmemo/src/tests_filedialog.rs` と memo-core の `localfs`): test_tk_filedialog.py と test_localfs.py を移す。
 - 完了条件: `cargo test -p rmemo tests_filedialog` と `cargo test -p memo-core localfs` が PASS する。
 
-### S14. Windows 向けの確認と CI  [~] 実行中
+### S14. Windows 向けの確認と CI  [x] 完了
 - 担当: general-purpose
 - 依存: S13
 - 対象:
@@ -647,7 +647,7 @@
 - 完了条件: クロスチェックが通る (利用者が `gcc-mingw-w64-x86-64` を導入したあと)。
 - ⏸ 利用者確認: CI のために作業ブランチを push してよいか (初回だけ)。
 
-### S15. テスト全件と静的確認  [ ] 未着手
+### S15. テスト全件と静的確認  [x] 完了
 - 担当: メイン
 - 依存: S14
 - 作業: `make lint`、`make test`、`cargo test -p memo-core --features testkit` を実行する。CI の結果を確かめる。
@@ -940,6 +940,12 @@
   - 2 回目の CI では、windows-latest で memo-core 580 件が PASS し、rmemo は 1 件が失敗した (`drive_box_is_shown_on_windows`)。
     - 原因: canonicalize が返す verbatim 形式 (`\\?\C:\…`) から、`localfs::drive_of` がドライブを取れなかった。
     - `drive_of` で、verbatim 形式を普通の形に直してから見るようにした。テストも足した。
+  - 3 回目の CI (run 47845676616) は、ubuntu-latest と windows-latest の両方で成功した。
+  - Windows のエージェント (名前付きパイプ `\\.\pipe\openssh-ssh-agent`) と、`%USERPROFILE%\.ssh` (`home_dir`) をコードで確かめた。実機での確認は S20 で行う。
+- 2026-12-07 S15: すべて PASS した。
+  - テスト: `make test` は memo-core 610 件、rmemo 312 件 (ignore 4 件)。`cargo test -p memo-core --features testkit` は 610 件。
+  - 静的確認: `make lint` と、windows-gnu の clippy が通る。
+  - CI: 両方の OS で成功した。
 
 ## 改訂履歴
 
