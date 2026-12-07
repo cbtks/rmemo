@@ -4,6 +4,7 @@ pub mod editor;
 pub mod instance;
 pub mod keymap;
 pub mod layout;
+pub mod location;
 pub mod osdep;
 pub mod preview;
 pub mod search;

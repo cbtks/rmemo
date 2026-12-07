@@ -382,7 +382,7 @@
 - 完了条件: 未決 A〜D がすべて「決定」になり、PLANS.md に記録してコミットした。
 - ⏸ 利用者確認: 未決 A〜D と、提案した 4 項目 (場所の型、非同期、認証の入力、テスト用のサーバー) の決定。
 
-### S3. memo-core: location、DocPath、osdep  [ ] 未着手
+### S3. memo-core: location、DocPath、osdep  [x] 完了
 - 担当: general-purpose
 - 依存: S2
 - 対象:
@@ -789,6 +789,14 @@
     - コマンドラインの `/ssh:` は、元の版と同じ扱い。
     - 提案の 4 項目と、自前の config のパーサー、版の `=` での固定を承認した。
     - mingw は利用者が導入する。
+- 2026-12-07 利用者が `gcc-mingw-w64-x86-64` を導入した。
+- 2026-12-07 S3: `location.rs` (`RemoteLocation`、`DocPath`、`py_repr`) を作り、`osdep` に `default_newline_for`、`ssh_dir`、`ssh_auth_sock` を足した。
+  - テスト: location 11 件、osdep 16 件、memo-core 全体で 394 件が PASS。`make lint` と、windows-gnu の clippy が通る。
+  - 元の版の 13 種類の文言を、一字一句同じに移した。
+  - Python との差は 3 つ。
+    - `py_repr` は、表示できない文字の判定を近似で行う。まれな文字で差が出ることがある。
+    - `DocPath::local` は `std::path::absolute` を使うので、`..` を畳まない。
+    - ローカルの `same_place` は、存在しないファイルのときに親ディレクトリを canonicalize する。
 
 ## 改訂履歴
 

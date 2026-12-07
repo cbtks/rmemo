@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::io;
 use std::path::PathBuf;
 
+use crate::location::DocPath;
 use crate::textio::Newline;
 
 /// Ubuntu での既定のフォント。
@@ -132,12 +133,32 @@ pub fn default_font(os: Os) -> &'static str {
 }
 
 /// 新しく作る文書の改行コード。Windows は CRLF、それ以外は LF。
-/// (元の版にあった remote-ssh 先は常に LF、は範囲外 (issue #2) なので無い。)
+/// remote-ssh 先の文書は `default_newline_for` を使う (常に LF)。
 pub fn default_newline(os: Os) -> Newline {
     match os {
         Os::Windows => Newline::Crlf,
         Os::Linux => Newline::Lf,
     }
+}
+
+/// 場所に応じた、新しく作る文書の改行コード。remote-ssh 先は常に LF、ローカルは `default_newline`。
+pub fn default_newline_for(os: Os, path: &DocPath) -> Newline {
+    if path.is_remote() {
+        Newline::Lf
+    } else {
+        default_newline(os)
+    }
+}
+
+/// OpenSSH の設定の置き場所 (`~/.ssh`)。Windows は `%USERPROFILE%\.ssh` (= `Env.home/.ssh`)。作成はしない。
+pub fn ssh_dir(_os: Os, env: &Env) -> PathBuf {
+    env.home.join(".ssh")
+}
+
+/// ssh-agent のソケット (`SSH_AUTH_SOCK`)。Unix のときだけ意味を持つ。
+/// Windows の名前付きパイプは別の経路で扱うので、ここでは使わない。無ければ (空も) None。
+pub fn ssh_auth_sock(env: &Env) -> Option<PathBuf> {
+    env.get("SSH_AUTH_SOCK").map(PathBuf::from)
 }
 
 /// 実環境のデータの保存先。
@@ -182,6 +203,29 @@ mod tests {
 
     fn home(p: &Path) -> Env {
         Env::new(p)
+    }
+
+    #[test]
+    fn default_newline_for_remote_is_lf() {
+        let local = DocPath::parse("/tmp/a").unwrap();
+        let remote = DocPath::parse("/ssh:h:/a").unwrap();
+        assert_eq!(default_newline_for(WIN, &local), Newline::Crlf);
+        assert_eq!(default_newline_for(LIN, &local), Newline::Lf);
+        assert_eq!(default_newline_for(WIN, &remote), Newline::Lf);
+        assert_eq!(default_newline_for(LIN, &remote), Newline::Lf);
+    }
+
+    #[test]
+    fn ssh_dir_and_auth_sock() {
+        let env = home(Path::new("/h")).with("SSH_AUTH_SOCK", "/run/agent");
+        assert_eq!(ssh_dir(LIN, &env), Path::new("/h/.ssh"));
+        assert_eq!(ssh_dir(WIN, &env), Path::new("/h/.ssh"));
+        assert_eq!(ssh_auth_sock(&env), Some(PathBuf::from("/run/agent")));
+        assert_eq!(ssh_auth_sock(&home(Path::new("/h"))), None);
+        assert_eq!(
+            ssh_auth_sock(&home(Path::new("/h")).with("SSH_AUTH_SOCK", "")),
+            None
+        );
     }
 
     // test_data_dir_memo_dir_wins (MEMO_DIR -> RMEMO_DIR)
