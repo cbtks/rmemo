@@ -634,7 +634,7 @@
   - テスト (`rmemo/src/tests_filedialog.rs` と memo-core の `localfs`): test_tk_filedialog.py と test_localfs.py を移す。
 - 完了条件: `cargo test -p rmemo tests_filedialog` と `cargo test -p memo-core localfs` が PASS する。
 
-### S14. Windows 向けの確認と CI  [ ] 未着手
+### S14. Windows 向けの確認と CI  [~] 実行中
 - 担当: general-purpose
 - 依存: S13
 - 対象:
