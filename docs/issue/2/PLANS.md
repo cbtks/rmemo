@@ -486,7 +486,7 @@
     - ログに秘密が出ないこと
 - 完了条件: `cargo test -p memo-core --features testkit remote` が PASS する。
 
-### S7. memo-core: remote のファイル操作  [ ] 未着手
+### S7. memo-core: remote のファイル操作  [x] 完了
 - 担当: general-purpose
 - 依存: S6
 - 対象:
@@ -514,7 +514,7 @@
     - stamp
 - 完了条件: `cargo test -p memo-core --features testkit remote` が PASS する。
 
-### S8. memo-core: リモート操作の実行器  [ ] 未着手
+### S8. memo-core: リモート操作の実行器  [x] 完了
 - 担当: general-purpose
 - 依存: S6
 - 対象: `crates/memo-core/src/remote/worker.rs` (新規)
@@ -843,6 +843,24 @@
     - I/O のエラーの文言は、Rust のものになる。
     - known_hosts で、そのホストの行に未知の鍵の種類があると、ファイル全体を読めないとみなし、未知のホストとして確かめる。
     - エージェントの署名の失敗では、russh の接続は壊れない。接続し直すのは、接続が実際に閉じたときだけ。
+- 2026-12-07 S7: `remote/fs.rs` を作った。
+  - 中身は次のとおり。
+    - read / read_with_stamp / disk_stamp / stat / stat_kind / realpath / resolve / home / listdir
+    - write / write_document (原子的な保存)
+    - `RemoteError::Decode`、`DiskStamp::from_secs`
+  - テスト: fs_tests 34 件が PASS。
+  - testkit の realpath を、OpenSSH と同じ動きに直した。名前が無いときは、親を解決してから名前を付け足す。
+  - 元の版との差は次のとおり。
+    - listdir の並べ替えは `to_lowercase` で行う (casefold ではない)。
+    - 退避の名前は `.bak-<8 桁の 16 進>` (元の版は 4 桁)。
+    - 一時ファイルは、open の属性でも 0600 にする。
+- 2026-12-07 S8: `remote/worker.rs` (`RemoteWorker`、`Job`、`WorkerEvent`、`SecretReply` / `HostKeyReply`、`BUSY_MSG` などの定数) を作った。
+  - テスト: worker 9 件が PASS。memo-core 全体は 530 件 (2 回続けて PASS)。
+  - 取り消したあとに届いた、ホスト鍵の承認を捨てるようにした。そうしないと known_hosts に書き込まれる競合があり、テストで見つけた。
+  - job の future は `Send` でなくてよい (`RemoteManager::connect` が `Send` でないため)。
+  - UI への申し送り:
+    - 取り消しの文言と、取り消したあとの処理は、UI 側で行う。
+    - `wake` はワーカースレッドで呼ばれる。
 
 ## 改訂履歴
 
