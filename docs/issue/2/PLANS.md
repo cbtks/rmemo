@@ -460,7 +460,7 @@
   - 本物の `~/.ssh` と `SSH_AUTH_SOCK` には触れない。
 - 完了条件: `cargo test -p memo-core --features testkit testkit` で、試験用のサーバーに接続して読み書きできるテストが PASS する。
 
-### S6. memo-core: remote の接続と認証  [ ] 未着手
+### S6. memo-core: remote の接続と認証  [~] 実行中
 - 担当: general-purpose
 - 依存: S4、S5
 - 対象: `crates/memo-core/src/remote/{mod.rs,connect.rs,auth.rs,hostkey.rs}` (新規)
@@ -530,7 +530,7 @@
     - プロンプトの往復
 - 完了条件: `cargo test -p memo-core --features testkit worker` が PASS する。
 
-### S9. memo-core: editor と storage を DocPath に対応させる  [ ] 未着手
+### S9. memo-core: editor と storage を DocPath に対応させる  [x] 完了
 - 担当: general-purpose
 - 依存: S3
 - 対象:
@@ -815,6 +815,15 @@
     - uid と gid は、つまみの値を返す。
     - Windows では、mode を仮想の表で持ち、symlink は使えない。
     - 遅延 (`delay` / `delay_once`)、`fsetstat`、setstat での size と mtime の変更を足した。
+- 2026-12-07 S9: `Editor.path` を `Option<DocPath>` に変えた。
+  - 足したもの:
+    - `LoadState`、`unloaded_remote`、`fill_loaded`、`session_cursor`、`remote_real`、`NOT_LOADED_MSG`
+    - storage の `RemoteLast` と `PlaceTab`
+    - preview の `render_source`
+  - 未読み込みのタブでは、編集のコマンドは何もしない (移動、選択、コピーはできる)。
+  - テスト: memo-core 433 件が PASS。
+  - Python 版が書いた session.json (`remote_last` を含む) を読んで書き戻すと、同じになる。
+  - rmemo は、S10 で直すまでビルドできない。そのため、S10 が終わるまで push しない。
 
 ## 改訂履歴
 

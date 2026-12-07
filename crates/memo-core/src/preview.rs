@@ -19,6 +19,7 @@ use comrak::nodes::{Ast, AstNode, NodeHtmlBlock, NodeValue, Sourcepos};
 use comrak::{Arena, Options, format_html, parse_document};
 use sha1::{Digest, Sha1};
 
+use crate::location::DocPath;
 use crate::osdep::{self, Env, Os};
 use crate::storage::HtmlMode;
 
@@ -126,11 +127,26 @@ impl Default for RenderOptions<'_> {
     }
 }
 
-/// 拡張子が .md / .markdown (大文字小文字は問わない) か。
-pub fn is_markdown(path: &Path) -> bool {
-    path.extension()
+/// ファイル名の拡張子が .md / .markdown (大文字小文字は問わない) か。
+pub fn is_markdown_name(name: &str) -> bool {
+    Path::new(name)
+        .extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| matches!(e.to_lowercase().as_str(), "md" | "markdown"))
+}
+
+/// 文書の場所の拡張子が .md / .markdown か (ローカルもリモートも、ファイル名で見る)。
+pub fn is_markdown(path: &DocPath) -> bool {
+    is_markdown_name(&path.file_name())
+}
+
+/// `render_html` に渡す元の場所。ローカルはそのパス。リモートは `tmpdir` の下の同名のファイルとして扱う
+/// (相対パスの画像は表示できない。元の版と同じ制限)。
+pub fn render_source(tmpdir: &Path, path: &DocPath) -> PathBuf {
+    match path {
+        DocPath::Local(p) => p.clone(),
+        DocPath::Remote(_) => tmpdir.join(path.file_name()),
+    }
 }
 
 /// ローカルの mermaid.min.js の場所 (`osdep::local_data_dir` の下)。
@@ -148,15 +164,28 @@ pub fn mermaid_src(os: Os, env: &Env) -> String {
     }
 }
 
-/// プレビューの HTML を書く一時ファイル名: `{tmpdir}/{stem}-{sha1(絶対パス)[:8]}.html`。
-pub fn preview_file(tmpdir: &Path, source_path: &Path) -> PathBuf {
-    let p = abspath(source_path);
-    let digest = Sha1::digest(p.to_string_lossy().as_bytes());
+/// プレビューの HTML を書く一時ファイル名: `{tmpdir}/{stem}-{sha1(場所)[:8]}.html`。
+/// ローカルは絶対パス、リモートは `/ssh:...` の文字列を hash にする (別のホストの同名のファイルが衝突しない)。
+pub fn preview_file(tmpdir: &Path, source: &DocPath) -> PathBuf {
+    let (key, stem) = match source {
+        DocPath::Local(p) => {
+            let p = abspath(p);
+            let stem = p
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            (p.to_string_lossy().into_owned(), stem)
+        }
+        DocPath::Remote(_) => {
+            let stem = Path::new(&source.file_name())
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            (source.to_string(), stem)
+        }
+    };
+    let digest = Sha1::digest(key.as_bytes());
     let hex: String = digest.iter().take(4).map(|b| format!("{b:02x}")).collect();
-    let stem = p
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default();
     tmpdir.join(format!("{stem}-{hex}.html"))
 }
 
@@ -833,12 +862,13 @@ mod tests {
     // test_is_markdown
     #[test]
     fn is_markdown_by_extension() {
-        for p in ["a.md", "A.MD", "a.markdown", "/x/b.md"] {
-            assert!(is_markdown(Path::new(p)), "{p}");
+        for p in ["a.md", "A.MD", "a.markdown", "/x/b.md", "/ssh:h:/x/b.md"] {
+            assert!(is_markdown(&DocPath::parse(p).unwrap()), "{p}");
         }
-        for p in ["a.txt", "a.md.txt", "README"] {
-            assert!(!is_markdown(Path::new(p)), "{p}");
+        for p in ["a.txt", "a.md.txt", "README", "/ssh:h:/x/README"] {
+            assert!(!is_markdown(&DocPath::parse(p).unwrap()), "{p}");
         }
+        assert!(is_markdown_name("x.MD") && !is_markdown_name("md"));
     }
 
     // test_basic_elements (markdown-it の <s> は comrak では <del>)
@@ -908,9 +938,10 @@ mod tests {
     #[test]
     fn preview_file_name() {
         let t = Path::new("/tmp/x");
-        let a = preview_file(t, Path::new("/x/a.md"));
-        assert_eq!(a, preview_file(t, Path::new("/x/a.md")));
-        assert_ne!(a, preview_file(t, Path::new("/y/a.md")));
+        let d = |s: &str| DocPath::parse(s).unwrap();
+        let a = preview_file(t, &d("/x/a.md"));
+        assert_eq!(a, preview_file(t, &d("/x/a.md")));
+        assert_ne!(a, preview_file(t, &d("/y/a.md")));
         assert_eq!(a.parent().unwrap(), t);
         let name = a.file_name().unwrap().to_str().unwrap();
         assert!(name.starts_with("a-") && name.ends_with(".html"));
@@ -920,6 +951,22 @@ mod tests {
         let digest = Sha1::digest(abspath(Path::new("/x/a.md")).to_string_lossy().as_bytes());
         let hex: String = digest.iter().take(4).map(|b| format!("{b:02x}")).collect();
         assert_eq!(name, format!("a-{hex}.html"));
+    }
+
+    #[test]
+    fn preview_file_name_remote() {
+        let t = Path::new("/tmp/x");
+        let d = |s: &str| DocPath::parse(s).unwrap();
+        let a = preview_file(t, &d("/ssh:h:/x/a.md"));
+        assert_ne!(a, preview_file(t, &d("/ssh:h2:/x/a.md")));
+        assert_ne!(a, preview_file(t, &d("/ssh:h:/y/a.md")));
+        assert_ne!(a, preview_file(t, &d("/x/a.md")));
+        let name = a.file_name().unwrap().to_str().unwrap();
+        let digest = Sha1::digest(b"/ssh:h:/x/a.md");
+        let hex: String = digest.iter().take(4).map(|b| format!("{b:02x}")).collect();
+        assert_eq!(name, format!("a-{hex}.html"));
+        assert_eq!(render_source(t, &d("/ssh:h:/x/a.md")), t.join("a.md"));
+        assert_eq!(render_source(t, &d("/x/a.md")), Path::new("/x/a.md"));
     }
 
     #[test]

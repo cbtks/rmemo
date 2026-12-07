@@ -5,8 +5,20 @@ use std::path::PathBuf;
 
 use super::*;
 use crate::keymap::Scheme;
+use crate::location::DocPath;
 use crate::search::QueryReplace;
 use crate::textio::Document;
+
+fn dp(p: &str) -> DocPath {
+    DocPath::Local(PathBuf::from(p))
+}
+
+fn remote(p: &str) -> RemoteLocation {
+    match DocPath::parse(p).unwrap() {
+        DocPath::Remote(r) => r,
+        DocPath::Local(_) => panic!("not remote"),
+    }
+}
 
 /// 元の `make` / `run` / `read_clip` に当たる道具。メッセージとクリップボードを記録する。
 struct T {
@@ -973,7 +985,7 @@ fn query_replace_applies_as_one_undo() {
     let rest = q.replace_all();
     e.apply_replacements(&rest);
     e.end_user_action();
-    e.collapse_selection();
+    e.set_cursor(0);
     assert_eq!(e.text(), q.text());
     assert_eq!(e.text(), "XX bar foo baz XX");
     assert!(e.modified());
@@ -1035,7 +1047,7 @@ fn doc(text: &str, newline: Newline, bom: bool) -> Document {
 #[test]
 fn from_file_state() {
     let d = doc("one\ntwo\n", Newline::Crlf, true);
-    let mut e = Editor::from_file(PathBuf::from("/tmp/a.txt"), &d, None);
+    let mut e = Editor::from_file(dp("/tmp/a.txt"), &d, None);
     assert_eq!((e.newline, e.bom), (Newline::Crlf, true));
     assert_eq!(e.text(), "one\ntwo\n");
     assert!(!e.modified());
@@ -1058,10 +1070,10 @@ fn save_as_returns_untitled_file_to_delete() {
     let mut e = Editor::with_text("memo");
     e.untitled_path = Some(PathBuf::from("/d/memo-20260101-000000.txt"));
     e.type_text("!");
-    let orphan = e.saved(Some(PathBuf::from("/x/out.txt")), None);
+    let orphan = e.saved(Some(dp("/x/out.txt")), None);
     assert_eq!(orphan, Some(PathBuf::from("/d/memo-20260101-000000.txt")));
     assert_eq!(e.untitled_path, None);
-    assert_eq!(e.path, Some(PathBuf::from("/x/out.txt")));
+    assert_eq!(e.path, Some(dp("/x/out.txt")));
     assert!(!e.modified());
     assert_eq!(e.autosave_plan(), AutosavePlan::Nothing);
     assert!(!e.has_pending_autosave());
@@ -1117,7 +1129,7 @@ fn untitled_title() {
 #[test]
 fn named_title() {
     let mut e = Editor::with_text("x");
-    e.path = Some(PathBuf::from("/some/dir/a.txt"));
+    e.path = Some(dp("/some/dir/a.txt"));
     assert_eq!(e.title(), "a.txt");
     assert_eq!(e.display_title(), "a.txt");
     e.type_text("y");
@@ -1150,7 +1162,7 @@ fn reusable_blank() {
     };
     assert!(!e.is_reusable_blank());
     let e = Editor {
-        path: Some(PathBuf::from("/d/a.txt")),
+        path: Some(dp("/d/a.txt")),
         ..Editor::default()
     };
     assert!(!e.is_reusable_blank());
@@ -1162,7 +1174,7 @@ fn reusable_blank() {
 #[test]
 fn reload_cursor_to_end_when_lines_shrink() {
     let mut e = Editor::from_file(
-        PathBuf::from("/x/a.txt"),
+        dp("/x/a.txt"),
         &doc("a\nb\nc\nd\n", Newline::Lf, false),
         None,
     );
@@ -1175,7 +1187,7 @@ fn reload_cursor_to_end_when_lines_shrink() {
 #[test]
 fn reload_keeps_line_and_column() {
     let mut e = Editor::from_file(
-        PathBuf::from("/x/a.txt"),
+        dp("/x/a.txt"),
         &doc("abcdef\nghijkl\n", Newline::Lf, false),
         None,
     );
@@ -1197,11 +1209,7 @@ fn reload_keeps_line_and_column() {
 // 追加: to_untitled は内容と履歴を残す。
 #[test]
 fn to_untitled_keeps_content_and_history() {
-    let mut e = Editor::from_file(
-        PathBuf::from("/x/a.txt"),
-        &doc("a", Newline::Crlf, true),
-        None,
-    );
+    let mut e = Editor::from_file(dp("/x/a.txt"), &doc("a", Newline::Crlf, true), None);
     e.type_text("b");
     e.to_untitled(Newline::Lf);
     assert_eq!(e.path, None);
@@ -1238,7 +1246,7 @@ fn autosave_plan_for_untitled() {
     // 全部消しても、保存先があれば空で書く
     e.replace_range(0, e.len(), "");
     assert_eq!(e.autosave_plan(), AutosavePlan::Write);
-    e.path = Some(PathBuf::from("/d/a.txt"));
+    e.path = Some(dp("/d/a.txt"));
     assert_eq!(e.autosave_plan(), AutosavePlan::Nothing);
 }
 
@@ -1267,7 +1275,7 @@ fn autosave_poll_debounce() {
     assert!(!e.has_pending_autosave());
     assert_eq!(e.autosave_poll(20_000), AutosavePlan::Nothing);
     // 名前付きは何もしない
-    e.path = Some(PathBuf::from("/d/a.txt"));
+    e.path = Some(dp("/d/a.txt"));
     e.type_text("d");
     assert_eq!(e.autosave_poll(30_000), AutosavePlan::Nothing);
     assert!(!e.has_pending_autosave());
@@ -1313,4 +1321,153 @@ fn delete_selection_only() {
     assert_eq!(e.cursor(), 1);
     assert!(e.undo());
     assert_eq!(e.text(), "hello");
+}
+
+// ---- remote-ssh: DocPath と未読み込みのタブ ----
+
+#[test]
+fn remote_title_and_display_title() {
+    let doc = Document {
+        text: "x".into(),
+        newline: Newline::Lf,
+        bom: false,
+        encoding: TextEncoding::Utf8,
+    };
+    let mut e = Editor::from_file(DocPath::parse("/ssh:h:/home/u/a.txt").unwrap(), &doc, None);
+    assert_eq!(e.title(), "a.txt");
+    assert_eq!(e.display_title(), "a.txt");
+    e.type_text("y");
+    assert_eq!(e.display_title(), "*a.txt");
+    // リモートの名前付きタブは自動保存しない
+    assert_eq!(e.autosave_plan(), AutosavePlan::Nothing);
+    assert_eq!(e.autosave_poll(0), AutosavePlan::Nothing);
+    assert!(!e.has_pending_autosave());
+    // 名前を付け替えると remote_real は捨てる。無名にしても同じ
+    e.remote_real = Some(remote("/ssh:h:/real/a.txt"));
+    e.saved(Some(dp("/tmp/b.txt")), None);
+    assert!(e.remote_real.is_none());
+    e.remote_real = Some(remote("/ssh:h:/real/a.txt"));
+    e.to_untitled(Newline::Lf);
+    assert!(e.remote_real.is_none() && e.path.is_none());
+}
+
+#[test]
+fn new_file_newline_by_place() {
+    use crate::osdep::Os;
+    let r = DocPath::parse("/ssh:h:/a").unwrap();
+    assert_eq!(new_file_newline(Os::Windows, &r), Newline::Lf);
+    assert_eq!(new_file_newline(Os::Windows, &dp("/a")), Newline::Crlf);
+    assert_eq!(new_file_newline(Os::Linux, &dp("/a")), Newline::Lf);
+}
+
+#[test]
+fn unloaded_remote_placeholder() {
+    let mut e = Editor::unloaded_remote(remote("/ssh:me@h#2:/home/me/a.txt"));
+    assert_eq!(e.load_state(), &LoadState::Unloaded);
+    assert!(!e.is_loaded());
+    assert_eq!(
+        e.text(),
+        "未読み込み: me@h#2:/home/me/a.txt\n\nこのタブを表示すると、接続して読み込みます。"
+    );
+    assert!(!e.modified());
+    assert_eq!(e.display_title(), "a.txt");
+    assert_eq!(e.autosave_plan(), AutosavePlan::Nothing);
+    assert_eq!(e.newline, Newline::Lf);
+    // カーソルは取っておく
+    e.set_cursor_offset(7);
+    assert_eq!(e.pending_cursor(), 7);
+    assert_eq!(e.session_cursor(), 7);
+    assert_eq!(e.cursor(), 0);
+    // 読み込み中・待ちでも同じ本文
+    let t = e.text().to_owned();
+    e.begin_loading();
+    assert_eq!(e.load_state(), &LoadState::Loading);
+    assert_eq!(e.text(), t);
+    e.begin_waiting();
+    assert_eq!(e.load_state(), &LoadState::Waiting);
+    assert_eq!(e.text(), t);
+    // 失敗
+    e.fail_load("接続できません");
+    assert_eq!(e.load_error(), Some("接続できません"));
+    assert_eq!(
+        e.text(),
+        "読み込めませんでした: me@h#2:/home/me/a.txt\n\n接続できません\n\n\
+         「再試行」で読み込み直します。閉じるにはタブの × か C-x k を使います。"
+    );
+    assert!(!e.modified());
+    e.reset_unloaded();
+    assert_eq!(e.text(), t);
+    assert_eq!(e.load_error(), None);
+}
+
+#[test]
+fn unloaded_tab_is_read_only() {
+    let mut e = Editor::unloaded_remote(remote("/ssh:h:/a.txt"));
+    let text = e.text().to_owned();
+    let ctx = CommandCtx::new(Scheme::Windows).with_clipboard(Some("zz"));
+    e.type_text("abc");
+    e.replace_range(0, 2, "q");
+    e.select_range(0, 3);
+    assert!(!e.delete_selection());
+    for cmd in [
+        "kill-region",
+        "kill-line",
+        "delete-char",
+        "delete-backward-char",
+        "newline",
+        "insert-tab",
+        "yank",
+        "undo",
+        "redo",
+    ] {
+        let _ = e.run_command(cmd, &ctx);
+    }
+    e.paste("x", true);
+    e.apply_replacements(&[(0, 1, "z".into())]);
+    assert!(!e.undo() && !e.redo());
+    assert_eq!(e.text(), text);
+    assert!(!e.modified());
+    // 移動と選択とコピーはできる
+    e.set_cursor(0);
+    e.move_to(2, true);
+    assert_eq!(e.cursor(), 2);
+    let out = e.copy_region(Scheme::Windows);
+    assert_eq!(out.clipboard.as_deref().map(|t| t.chars().count()), Some(2));
+    // 失敗の状態でも同じ
+    e.fail_load("x");
+    e.type_text("abc");
+    assert!(e.text().starts_with("読み込めませんでした"));
+}
+
+#[test]
+fn fill_loaded_restores_pending_cursor() {
+    let doc = Document {
+        text: "hello\r\nworld".into(),
+        newline: Newline::Crlf,
+        bom: true,
+        encoding: TextEncoding::Cp932,
+    };
+    let mut e = Editor::unloaded_remote(remote("/ssh:h:/a.txt"));
+    e.set_cursor_offset(8);
+    e.fill_loaded(&doc, None);
+    assert!(e.is_loaded());
+    assert_eq!(e.text(), "hello\nworld");
+    assert_eq!(e.cursor(), 8);
+    assert_eq!(e.session_cursor(), 8);
+    assert_eq!(
+        (e.newline, e.bom, e.encoding),
+        (Newline::Crlf, true, TextEncoding::Cp932)
+    );
+    assert!(!e.modified());
+    e.type_text("!");
+    assert!(e.modified());
+    // 本文より先なら末尾に丸める
+    let mut e = Editor::unloaded_remote(remote("/ssh:h:/a.txt"));
+    e.set_cursor_offset(999);
+    e.fill_loaded(&doc, None);
+    assert_eq!(e.cursor(), e.len());
+    // 読み込み済みのタブには状態遷移が効かない
+    e.fail_load("x");
+    e.begin_loading();
+    assert!(e.is_loaded());
 }

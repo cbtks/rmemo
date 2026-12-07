@@ -36,6 +36,15 @@
 //!
 //! `modified` は「保存した時点の状態」と今の状態の比較なので、undo で保存時点まで戻ると未変更に戻る。
 //! `load` / `reload` は元に戻せない操作で、履歴を捨てる。
+//!
+//! # 未読み込みのタブ (remote-ssh)
+//!
+//! セッションから復元したリモートのタブは、接続せず `LoadState::Unloaded` で作り、本文にプレースホルダを
+//! 入れる (`Editor::unloaded_remote`)。`Loaded` 以外のあいだ、本文は編集できない: `type_text`、
+//! `replace_range`、`delete_selection`、`apply_replacements`、undo / redo と、編集のコマンド (kill、削除、
+//! 改行、タブ、貼り付け) は何もしない。移動、選択、コピーはできる (UI は読み取り専用で描けばよい)。
+//! 未変更で、保存できず (`NOT_LOADED_MSG`)、自動保存と外部変更の確認の対象にならない。
+//! `fill_loaded` で本文を入れると `Loaded` になり、`pending_cursor` の位置にカーソルを置く。
 
 use std::cell::OnceCell;
 use std::path::PathBuf;
@@ -43,6 +52,7 @@ use std::path::PathBuf;
 use ropey::Rope;
 use unicode_segmentation::UnicodeSegmentation;
 
+use crate::location::{DocPath, RemoteLocation};
 use crate::textio::{DiskStamp, Newline, TextEncoding};
 
 mod commands;
@@ -53,8 +63,9 @@ mod tests;
 
 pub use commands::CommandCtx;
 pub use tab::{
-    AUTOSAVE_MS, AutosavePlan, AutosaveTimer, TAB_LABEL_MAX, TITLE_LEN, autosave_due,
-    ellipsize_label, encoding_label, newline_label,
+    AUTOSAVE_MS, AutosavePlan, AutosaveTimer, LoadState, NOT_LOADED_MSG, TAB_LABEL_MAX, TITLE_LEN,
+    autosave_due, ellipsize_label, encoding_label, new_file_newline, new_file_newline_here,
+    newline_label,
 };
 
 use history::History;
@@ -126,8 +137,16 @@ pub struct Editor {
     kill_append: Option<KillAppend>,
     autosave: AutosaveTimer,
 
-    /// 開いているファイル。無名なら None。
-    pub path: Option<PathBuf>,
+    /// 開いているファイル。無名なら None。リモートのタブは `DocPath::Remote`。
+    pub path: Option<DocPath>,
+    /// リモートのタブ: サーバーで解決した実際の場所 (同じ場所の判定用)。読み込みか保存の後に UI が入れる。
+    /// `to_untitled` と `saved` (名前の付け替え) で None に戻る。
+    pub remote_real: Option<RemoteLocation>,
+    /// 読み込みの状態。`Loaded` 以外のあいだは本文がプレースホルダで、編集できない
+    /// (編集系のメソッドとコマンドはすべて何もしない)。`tab.rs` の `LoadState` を参照。
+    load_state: LoadState,
+    /// 未読み込みのあいだのカーソルの位置 (読み込んだら戻す。session.json の `cursor`)。
+    pending_cursor: usize,
     /// 無名タブの自動保存先。
     pub untitled_path: Option<PathBuf>,
     pub newline: Newline,
@@ -191,6 +210,9 @@ impl Editor {
             kill_append: None,
             autosave: AutosaveTimer::default(),
             path: None,
+            remote_real: None,
+            load_state: LoadState::Loaded,
+            pending_cursor: 0,
             untitled_path: None,
             newline,
             bom: false,
@@ -469,6 +491,9 @@ impl Editor {
     /// まとまりの中で `[start, end)` を `text` に置き換える。カーソルは置き換えた文字列の後ろ。
     /// 必ず `begin_user_action` の中で呼ぶ。
     fn edit(&mut self, start: usize, end: usize, text: &str) {
+        if !self.is_loaded() {
+            return;
+        }
         let text = normalize_newlines(text);
         let end = end.min(self.len());
         let start = start.min(end);
@@ -481,6 +506,9 @@ impl Editor {
     /// `[start, end)` を 1 つのまとまりとして置き換える。カーソルは置き換えた文字列の後ろ。
     /// リージョンの状態は変えない。
     pub fn replace_range(&mut self, start: usize, end: usize, text: &str) {
+        if !self.is_loaded() {
+            return;
+        }
         self.begin_user_action();
         self.edit(start, end, text);
         self.end_user_action();
@@ -489,6 +517,9 @@ impl Editor {
     /// 選択範囲を消す。消したら true。リージョンは解除する。
     /// (Windows 風の Delete キーなど、選択があるときの素の動き用。)
     pub fn delete_selection(&mut self) -> bool {
+        if !self.is_loaded() {
+            return false;
+        }
         let Some((s, e)) = self.selection() else {
             return false;
         };
@@ -500,6 +531,9 @@ impl Editor {
     /// 文字の入力 (キー入力や IME の確定)。選択があれば置き換える (1 つのまとまり)。
     /// リージョンを解除する。選択が無く 1 文字なら、直前の入力と同じまとまりにまとめる。
     pub fn type_text(&mut self, text: &str) {
+        if !self.is_loaded() {
+            return;
+        }
         let text = normalize_newlines(text);
         if text.is_empty() {
             return;
