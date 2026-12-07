@@ -76,3 +76,99 @@ export component ModalDialog inherits Rectangle {
         }
     }
 }
+
+// パスワード・パスフレーズの入力 (元の版の `ask_secret_dialog` に当たる)。入力は `*` で隠す。
+// Return (OK)、ESC、C-g (取り消し) は MainWindow が受けて `answered` を呼ぶ。そのほかのキーと
+// IME の確定した文字は、フォーカスのある入力欄が受ける。
+export component SecretDialog inherits Rectangle {
+    in property <string> title;
+    in property <string> prompt;
+    in-out property <string> text;
+    // true: OK、false: 取り消し
+    callback answered(bool);
+
+    public function focus-input() {
+        input.focus();
+    }
+
+    background: #00000050;
+
+    TouchArea { }
+
+    Rectangle {
+        width: min(480px, root.width - 32px);
+        height: box.preferred-height;
+        x: (root.width - self.width) / 2;
+        y: max(8px, (root.height - self.height) / 3);
+        background: Pal.bar-bg;
+        border-width: 1px;
+        border-color: Pal.border;
+        border-radius: 4px;
+
+        box := VerticalLayout {
+            padding: 20px;
+            padding-top: 16px;
+            padding-bottom: 12px;
+            spacing: 8px;
+
+            Text {
+                text: root.title;
+                color: Pal.bar-fg;
+                font-weight: 700;
+            }
+
+            Text {
+                text: root.prompt;
+                color: Pal.bar-fg;
+                wrap: word-wrap;
+            }
+
+            Rectangle {
+                height: 26px;
+                background: Pal.entry-bg;
+                border-width: 1px;
+                border-color: Pal.border;
+
+                input := TextInput {
+                    x: 4px;
+                    width: parent.width - 8px;
+                    text <=> root.text;
+                    color: Pal.fg;
+                    input-type: password;
+                    single-line: true;
+                    wrap: no-wrap;
+                    vertical-alignment: center;
+                }
+            }
+
+            HorizontalLayout {
+                alignment: end;
+                spacing: 8px;
+                padding-top: 8px;
+
+                for label[i] in ["OK", "キャンセル"]: Rectangle {
+                    min-width: 72px;
+                    preferred-width: btn-text.preferred-width + 24px;
+                    height: 28px;
+                    background: Pal.tab-bg;
+                    border-width: i == 0 ? 2px : 1px;
+                    border-color: i == 0 ? Pal.fg : Pal.border;
+                    border-radius: 3px;
+
+                    btn-text := Text {
+                        text: label;
+                        color: Pal.fg;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    TouchArea {
+                        clicked => {
+                            root.answered(i == 0);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

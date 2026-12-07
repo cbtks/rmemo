@@ -90,6 +90,16 @@ pub fn install_panic_hook() {
     }));
 }
 
+/// キーの記録の中身。認証の入力のダイアログが開いている (`secret`) 間は、打った文字を含めず、
+/// 文字を作る処理も呼ばない。
+pub fn key_desc(secret: bool, text: impl FnOnce() -> String) -> String {
+    if secret {
+        "<secret>".to_string()
+    } else {
+        text()
+    }
+}
+
 /// `RMEMO_DEBUG=1` のときだけ、キーの記録を書く。
 pub fn key_line(text: impl FnOnce() -> String) {
     if debug_enabled() {
@@ -100,6 +110,14 @@ pub fn key_line(text: impl FnOnce() -> String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 認証の入力のダイアログが開いている間は、打った文字を記録しない。
+    #[test]
+    fn key_log_hides_text_while_secret_dialog_is_open() {
+        let line = key_desc(true, || panic!("文字を作ってはいけない"));
+        assert_eq!(line, "<secret>");
+        assert_eq!(key_desc(false, || "text=\"a\"".to_string()), "text=\"a\"");
+    }
 
     #[test]
     fn small_data_is_kept() {

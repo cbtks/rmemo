@@ -43,7 +43,11 @@ impl Fixture {
     }
 
     fn cur_path(&self) -> Option<PathBuf> {
-        self.app.borrow().ed().path.clone()
+        match self.app.borrow().ed().path.clone() {
+            Some(memo_core::location::DocPath::Local(p)) => Some(p),
+            Some(other) => panic!("ローカルのはず: {other}"),
+            None => None,
+        }
     }
 
     fn cur_untitled(&self) -> Option<PathBuf> {
@@ -466,8 +470,8 @@ fn session_restore() {
     let cursors: Vec<usize> = f2.app.borrow().tabs.iter().map(|t| t.ed.cursor()).collect();
     assert_eq!(cursors, [5, 3, 2]);
     assert_eq!(
-        f2.app.borrow().tabs[1].ed.path.as_deref(),
-        Some(named.as_path())
+        f2.app.borrow().tabs[1].ed.path,
+        Some(memo_core::location::DocPath::Local(named.clone()))
     );
     assert_eq!(f2.app.borrow().current_index(), 1);
     let a = f2.app.borrow();

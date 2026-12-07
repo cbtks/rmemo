@@ -10,6 +10,7 @@ use std::path::PathBuf;
 use memo_core::osdep;
 use memo_core::preview::{
     RenderOptions, is_markdown, mermaid_src, path_to_file_uri, preview_file, render_html,
+    render_source,
 };
 
 use crate::app::App;
@@ -37,7 +38,7 @@ impl App {
 
     /// 今のタブをプレビューする。未保存の編集も含めて、いまの本文を使う。
     pub fn cmd_preview(&mut self) {
-        let Some(path) = self.ed().path.clone().filter(|p| is_markdown(p)) else {
+        let Some(path) = self.ed().path.clone().filter(is_markdown) else {
             self.set_echo("Markdown のファイルではありません (.md / .markdown)");
             return;
         };
@@ -49,7 +50,17 @@ impl App {
             html_mode: self.preview_html,
             nonce: None,
         };
-        let html = match render_html(&text, &path, &opts) {
+        let source = match &path {
+            memo_core::location::DocPath::Local(p) => p.clone(),
+            remote => match self.ensure_preview_dir() {
+                Ok(d) => render_source(&d, remote),
+                Err(e) => {
+                    self.set_echo(format!("プレビューを作成できません: {}", os_msg(&e)));
+                    return;
+                }
+            },
+        };
+        let html = match render_html(&text, &source, &opts) {
             Ok(h) => h,
             Err(e) => {
                 self.set_echo(format!("プレビューを作成できません: {e}"));
@@ -67,10 +78,7 @@ impl App {
             }
         };
         // 開くのに失敗したときのメッセージを残すため、先に成功の表示を出す
-        let name = path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
+        let name = path.file_name();
         self.set_echo(format!("プレビューを開きました: {name}"));
         if let Err(e) = (self.open_url)(&path_to_file_uri(&out)) {
             self.set_echo(format!("ブラウザを起動できません: {}", os_msg(&e)));

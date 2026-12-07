@@ -13,6 +13,7 @@ mod menu;
 mod metrics;
 mod mouse;
 mod preview_ui;
+mod remote_ui;
 mod session;
 mod startup;
 mod tabs;
@@ -28,6 +29,8 @@ mod tests_files;
 mod tests_menu;
 #[cfg(test)]
 mod tests_perf;
+#[cfg(test)]
+mod tests_remote;
 #[cfg(test)]
 mod tests_search;
 
@@ -81,6 +84,7 @@ fn run() -> Result<(), slint::PlatformError> {
         env: Env::from_process(),
         open_url: std::rc::Rc::new(memo_core::osdep::open_url),
         fonts: std::rc::Rc::new(fontdlg::system_fonts),
+        remote: memo_core::remote::RemoteOptions::from_process(),
     };
     let app = App::install(&ui, services, Settings::default());
     winit_hook::install(&ui, &app);

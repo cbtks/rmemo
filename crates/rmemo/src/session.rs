@@ -22,6 +22,7 @@ use std::time::Duration;
 
 use chrono::{Datelike, Timelike};
 use memo_core::editor::{AutosavePlan, Editor};
+use memo_core::location::DocPath;
 use memo_core::osdep;
 use memo_core::storage::{LocalTime, Session, TabEntry};
 use memo_core::textio::{self, Newline, ReadError, TextEncoding, UTF8_ONLY};
@@ -175,18 +176,18 @@ impl App {
                 active = entries.len();
             }
             entries.push(TabEntry {
-                path: ed
-                    .path
-                    .as_ref()
-                    .or(ed.untitled_path.as_ref())
-                    .map(|p| p.to_string_lossy().into_owned())
-                    .unwrap_or_default(),
+                path: match (&ed.path, &ed.untitled_path) {
+                    (Some(p), _) => p.to_string(),
+                    (None, Some(p)) => p.to_string_lossy().into_owned(),
+                    (None, None) => String::new(),
+                },
                 untitled: ed.path.is_none(),
-                cursor: ed.cursor(),
+                cursor: ed.session_cursor(),
             });
         }
         let (width, height) = self.window_size();
         Session {
+            remote_last: self.remote_last.clone(),
             tabs: entries,
             active,
             width,
@@ -250,6 +251,7 @@ impl App {
             }
         }
         // 設定 (初めの空のタブがあるうちに反映する。タブは後で入れ替える)
+        self.remote_last = data.remote_last.clone();
         self.set_wrap(data.wrap);
         self.set_zoom(data.zoom);
         self.set_font(&data.font);
@@ -268,6 +270,11 @@ impl App {
             .unwrap_or_else(|_| resolve(self.storage.dir()));
 
         for (idx, e) in data.tabs.iter().enumerate() {
+            if !e.untitled && e.path.starts_with("/ssh:") {
+                // TODO(S12): リモートのタブの復元 (未読み込みのタブ) に置き換える。それまでは復元しない。
+                msgs.push(format!("見つからないため復元しませんでした: {}", e.path));
+                continue;
+            }
             let p = PathBuf::from(&e.path);
             let rp = resolve(&p);
             if seen.contains(&rp) {
@@ -293,7 +300,7 @@ impl App {
                 // 読む前にディスクの状態を取る
                 let stamp = textio::disk_stamp(&p).ok().flatten();
                 match textio::read_text(&p, textio::AUTO_ENCODINGS) {
-                    Ok(doc) => Editor::from_file(p.clone(), &doc, stamp),
+                    Ok(doc) => Editor::from_file(DocPath::Local(p.clone()), &doc, stamp),
                     Err(ReadError::Decode(d)) => {
                         msgs.push(d.to_string());
                         continue;

@@ -2,7 +2,7 @@ import { Palette } from "std-widgets.slint";
 import { RowData, TabItem, Pal, MenuRow } from "globals.slint";
 import { EditorView } from "editorview.slint";
 import { TabBar } from "tabbar.slint";
-import { ModalDialog } from "dialog.slint";
+import { ModalDialog, SecretDialog } from "dialog.slint";
 import { FontDialog } from "fontdlg.slint";
 import { HelpWindow, AboutWindow, SystemProbe } from "subwindows.slint";
 
@@ -121,6 +121,18 @@ export component MainWindow inherits Window {
         } else if (text == Key.LeftArrow || text == Key.Backtab || (text == Key.Tab && shift)) {
             root.dlg-sel = Math.mod(root.dlg-sel + root.dlg-buttons.length - 1, root.dlg-buttons.length);
         }
+    }
+
+    // ---- 認証の入力のダイアログ (Rust の SlintDialogs が使う) ----
+    in property <bool> secret-visible;
+    in property <string> secret-title;
+    in property <string> secret-prompt;
+    // 入力した文字列 (終わったら Rust が空にする)
+    in-out property <string> secret-text;
+    // true: OK、false: 取り消し (ESC、C-g、キャンセル)
+    callback secret-answered(bool);
+    public function secret-focus() {
+        secret-dlg.focus-input();
     }
 
     // ---- 外観 ----
@@ -279,6 +291,17 @@ export component MainWindow inherits Window {
                 root.dlg-key(event.text, event.modifiers.control, event.modifiers.shift);
                 return accept;
             }
+            // 認証の入力: ESC、C-g、Return だけ受けて、あとは入力欄に任せる
+            if (root.secret-visible) {
+                if (event.text == Key.Escape || (event.modifiers.control && event.text == "g")) {
+                    root.secret-answered(false);
+                    return accept;
+                } else if (event.text == Key.Return) {
+                    root.secret-answered(true);
+                    return accept;
+                }
+                return reject;
+            }
             // フォントのダイアログ: ESC、Return、上下だけ受けて、あとは絞り込みの入力欄に任せる
             if (root.font-dlg-visible) {
                 if (event.text == Key.Escape || (event.modifiers.control && event.text == "g")) {
@@ -409,6 +432,18 @@ export component MainWindow inherits Window {
                 }
                 cancel => {
                     root.font-cancel();
+                }
+            }
+
+            secret-dlg := SecretDialog {
+                visible: root.secret-visible;
+                width: parent.width;
+                height: parent.height;
+                title: root.secret-title;
+                prompt: root.secret-prompt;
+                text <=> root.secret-text;
+                answered(ok) => {
+                    root.secret-answered(ok);
                 }
             }
 

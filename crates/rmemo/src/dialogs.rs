@@ -15,6 +15,7 @@ use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use memo_core::remote::{Secret, SecretKind};
 use slint::{ComponentHandle, ModelRc, VecModel, Weak};
 
 use crate::MainWindow;
@@ -31,6 +32,16 @@ pub struct Choice {
 
 pub type ChoiceCb = Box<dyn FnOnce(usize)>;
 pub type PathCb = Box<dyn FnOnce(Option<PathBuf>)>;
+/// 認証の入力の答え。取り消しは `None`。
+pub type SecretCb = Box<dyn FnOnce(Option<Secret>)>;
+
+/// 認証の入力のダイアログの見出し (元の版と同じ)。
+pub fn secret_title(kind: SecretKind) -> &'static str {
+    match kind {
+        SecretKind::Passphrase => "パスフレーズ",
+        SecretKind::Password => "パスワード",
+    }
+}
 
 pub trait Dialogs {
     /// 「開く」のファイルダイアログ。取り消しは `None`。
@@ -41,19 +52,28 @@ pub trait Dialogs {
     fn choose(&self, choice: Choice, cb: ChoiceCb);
     /// エラーの表示 (OK だけ)。答えを待たない。
     fn error(&self, message: &str);
+    /// パスワード・パスフレーズの入力 (入力は隠す)。入力した文字列か、取り消しなら `None` を渡す。
+    /// 値は渡すだけで、保存も記録もしない。
+    fn ask_secret(&self, kind: SecretKind, prompt: &str, cb: SecretCb);
 }
 
 /// 出す順を待っているダイアログ。
-struct Pending {
-    choice: Choice,
-    cb: Option<ChoiceCb>,
+enum Pending {
+    Choice(Choice, Option<ChoiceCb>),
+    Secret(SecretKind, String, SecretCb),
+}
+
+/// いま出しているダイアログの callback。
+enum Shown {
+    /// 確認 (エラーは `None`)。
+    Choice(Option<ChoiceCb>),
+    Secret(SecretCb),
 }
 
 #[derive(Default)]
 struct State {
     queue: VecDeque<Pending>,
-    /// いま出しているダイアログの callback (エラーは `None`)。
-    shown: Option<Option<ChoiceCb>>,
+    shown: Option<Shown>,
 }
 
 /// 本物のダイアログ。
@@ -72,12 +92,24 @@ impl SlintDialogs {
             let weak = weak.clone();
             ui.on_dlg_answered(move |i| Self::answered(&weak, &state, i.max(0) as usize));
         }
+        {
+            let state = state.clone();
+            let weak = weak.clone();
+            ui.on_secret_answered(move |ok| Self::secret_answered(&weak, &state, ok));
+        }
         Rc::new(SlintDialogs { ui: weak, state })
     }
 
     fn answered(ui: &Weak<MainWindow>, state: &Rc<RefCell<State>>, i: usize) {
-        let Some(cb) = state.borrow_mut().shown.take() else {
-            return; // 出していない (二重に届いた)
+        let cb = {
+            let mut st = state.borrow_mut();
+            match st.shown.take() {
+                Some(Shown::Choice(cb)) => cb,
+                other => {
+                    st.shown = other;
+                    return; // 確認を出していない (二重に届いた)
+                }
+            }
         };
         if let Some(ui) = ui.upgrade() {
             ui.set_dlg_visible(false);
@@ -86,6 +118,31 @@ impl SlintDialogs {
         if let Some(cb) = cb {
             cb(i);
         }
+        Self::show_next(ui, state);
+    }
+
+    /// 認証の入力が終わった (`ok` は OK。ESC、C-g、キャンセルは false)。入力欄は、読んだらすぐ空にする。
+    fn secret_answered(ui: &Weak<MainWindow>, state: &Rc<RefCell<State>>, ok: bool) {
+        let cb = {
+            let mut st = state.borrow_mut();
+            match st.shown.take() {
+                Some(Shown::Secret(cb)) => cb,
+                other => {
+                    st.shown = other;
+                    return;
+                }
+            }
+        };
+        let mut value = None;
+        if let Some(ui) = ui.upgrade() {
+            if ok {
+                value = Some(Secret::new(ui.get_secret_text().to_string()));
+            }
+            ui.set_secret_text("".into());
+            ui.set_secret_visible(false);
+            ui.invoke_focus_editor();
+        }
+        cb(value);
         Self::show_next(ui, state);
     }
 
@@ -99,22 +156,34 @@ impl SlintDialogs {
         let Some(p) = st.queue.pop_front() else {
             return;
         };
-        ui.set_dlg_message(p.choice.message.as_str().into());
-        ui.set_dlg_detail(p.choice.detail.as_str().into());
-        let labels: Vec<slint::SharedString> =
-            p.choice.buttons.iter().map(|b| b.as_str().into()).collect();
-        ui.set_dlg_buttons(ModelRc::from(Rc::new(VecModel::from(labels))));
-        ui.set_dlg_cancel(p.choice.cancel as i32);
-        ui.set_dlg_sel(0);
-        ui.set_dlg_visible(true);
-        st.shown = Some(p.cb);
+        match p {
+            Pending::Choice(choice, cb) => {
+                ui.set_dlg_message(choice.message.as_str().into());
+                ui.set_dlg_detail(choice.detail.as_str().into());
+                let labels: Vec<slint::SharedString> =
+                    choice.buttons.iter().map(|b| b.as_str().into()).collect();
+                ui.set_dlg_buttons(ModelRc::from(Rc::new(VecModel::from(labels))));
+                ui.set_dlg_cancel(choice.cancel as i32);
+                ui.set_dlg_sel(0);
+                ui.set_dlg_visible(true);
+                st.shown = Some(Shown::Choice(cb));
+            }
+            Pending::Secret(kind, prompt, cb) => {
+                ui.set_secret_title(secret_title(kind).into());
+                ui.set_secret_prompt(prompt.as_str().into());
+                ui.set_secret_text("".into());
+                ui.set_secret_visible(true);
+                ui.invoke_secret_focus();
+                st.shown = Some(Shown::Secret(cb));
+            }
+        }
     }
 
     fn enqueue(&self, choice: Choice, cb: Option<ChoiceCb>) {
         self.state
             .borrow_mut()
             .queue
-            .push_back(Pending { choice, cb });
+            .push_back(Pending::Choice(choice, cb));
         Self::show_next(&self.ui, &self.state);
     }
 
@@ -214,6 +283,17 @@ impl Dialogs for SlintDialogs {
             None,
         );
     }
+
+    fn ask_secret(&self, kind: SecretKind, prompt: &str, cb: SecretCb) {
+        if self.ui.upgrade().is_none() {
+            return cb(None); // 窓が無い: 取り消しとして扱う
+        }
+        self.state
+            .borrow_mut()
+            .queue
+            .push_back(Pending::Secret(kind, prompt.to_string(), cb));
+        Self::show_next(&self.ui, &self.state);
+    }
 }
 
 /// テスト用。`choose` と `open_file` と `save_file` は用意した答えを順に返し、`error` は記録する。
@@ -237,6 +317,10 @@ mod fake {
         pub save_names: RefCell<Vec<String>>,
         /// 「名前を付けて保存」に渡した初めの場所。
         pub save_dirs: RefCell<Vec<Option<PathBuf>>>,
+        /// 認証の入力の答え (取り消しは `None`)。
+        pub secret_answers: RefCell<VecDeque<Option<String>>>,
+        /// 認証の入力に出した (kind, prompt)。
+        pub secrets: RefCell<Vec<(SecretKind, String)>>,
     }
 
     impl FakeDialogs {
@@ -254,6 +338,17 @@ mod fake {
             self.save_answers
                 .borrow_mut()
                 .push_back(p.map(Path::to_path_buf));
+        }
+
+        pub fn answer_secret(&self, answers: &[Option<&str>]) {
+            self.secret_answers
+                .borrow_mut()
+                .extend(answers.iter().map(|a| a.map(str::to_string)));
+        }
+
+        /// 認証の入力に出した (kind, prompt) の一覧。
+        pub fn secret_prompts(&self) -> Vec<(SecretKind, String)> {
+            self.secrets.borrow().clone()
         }
 
         pub fn answer_open(&self, p: Option<&Path>) {
@@ -318,6 +413,16 @@ mod fake {
 
         fn error(&self, message: &str) {
             self.errors.borrow_mut().push(message.to_string());
+        }
+
+        fn ask_secret(&self, kind: SecretKind, prompt: &str, cb: SecretCb) {
+            self.secrets.borrow_mut().push((kind, prompt.to_string()));
+            let a = self
+                .secret_answers
+                .borrow_mut()
+                .pop_front()
+                .unwrap_or_else(|| panic!("ask_secret の答えが無い: {prompt}"));
+            cb(a.map(Secret::new));
         }
     }
 }

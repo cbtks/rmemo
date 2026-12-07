@@ -6,6 +6,7 @@ use std::path::Path;
 use std::rc::Rc;
 
 use memo_core::osdep::{Env, Os};
+use memo_core::remote::RemoteOptions;
 use memo_core::storage::Storage;
 use slint::platform::{Key, WindowEvent};
 use slint::{ComponentHandle, LogicalPosition, LogicalSize, Model};
@@ -72,6 +73,11 @@ pub(crate) fn setup_with(
                 opened.borrow_mut().push(u.to_string());
                 Ok(())
             })
+        },
+        remote: {
+            let mut o = RemoteOptions::new(Os::current(), Env::new(data.join("home")));
+            o.use_agent = false;
+            o
         },
         fonts: Rc::new(|| {
             vec![

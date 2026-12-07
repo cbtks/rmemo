@@ -16,6 +16,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use memo_core::editor::Editor;
+use memo_core::location::DocPath;
 use memo_core::osdep;
 use memo_core::preview::abspath;
 use memo_core::textio::{
@@ -51,6 +52,17 @@ pub fn resolve(p: &Path) -> PathBuf {
 pub fn same_path(a: &Path, b: &Path) -> bool {
     resolve(a) == resolve(b)
 }
+
+/// 文書の場所の同一判定。ローカル同士だけ解決済みパスで比べ、リモートが絡めば false (S11 で置き換える)。
+pub fn same_doc_path(a: &DocPath, b: &DocPath) -> bool {
+    match (a, b) {
+        (DocPath::Local(a), DocPath::Local(b)) => same_path(a, b),
+        _ => false,
+    }
+}
+
+/// リモートの操作がまだ無いときの文言 (S11 が置き換える)。
+const REMOTE_TODO_MSG: &str = "リモートのファイルはまだ扱えません";
 
 fn remove_quiet(p: &Path) {
     let _ = std::fs::remove_file(p);
@@ -98,9 +110,14 @@ impl App {
 
     /// ダイアログを出しているか。出している間は、キー、メニュー、マウスを受けない。
     pub fn modal_open(&self) -> bool {
-        self.ui
-            .upgrade()
-            .is_some_and(|ui| ui.get_dlg_visible() || ui.get_font_dlg_visible())
+        self.ui.upgrade().is_some_and(|ui| {
+            ui.get_dlg_visible() || ui.get_font_dlg_visible() || ui.get_secret_visible()
+        })
+    }
+
+    /// 認証の入力のダイアログを出しているか (`RMEMO_DEBUG` のキーの記録を止める)。
+    pub fn secret_open(&self) -> bool {
+        self.ui.upgrade().is_some_and(|ui| ui.get_secret_visible())
     }
 
     fn link(&self) -> Link {
@@ -128,6 +145,16 @@ impl App {
         );
     }
 
+    /// タブの場所の表示用の文字列 (ローカルはパス、リモートは `display_full`)。
+    fn path_text(&self, idx: usize) -> String {
+        self.tabs[idx]
+            .ed
+            .path
+            .as_ref()
+            .map(DocPath::display_full)
+            .unwrap_or_default()
+    }
+
     fn error_dialog(&self, message: &str) {
         self.dialogs.error(message);
     }
@@ -152,10 +179,11 @@ impl App {
 
     /// ファイルを開く。すでに開いていればそのタブへ移り、空の無名タブは置き換える。開いたタブの番号を返す。
     pub fn open_path(&mut self, path: &Path) -> Option<u64> {
+        let want = DocPath::Local(path.to_path_buf());
         if let Some(i) = self
             .tabs
             .iter()
-            .position(|t| t.ed.path.as_deref().is_some_and(|p| same_path(p, path)))
+            .position(|t| t.ed.path.as_ref().is_some_and(|p| same_doc_path(p, &want)))
         {
             self.select_tab(i);
             return Some(self.tabs[i].id);
@@ -167,7 +195,7 @@ impl App {
                 return None;
             }
         };
-        let ed = Editor::from_file(path.to_path_buf(), &doc, stamp);
+        let ed = Editor::from_file(want, &doc, stamp);
         let cp932 = doc.encoding == TextEncoding::Cp932;
         let id;
         if self.ed().is_reusable_blank() {
@@ -209,7 +237,9 @@ impl App {
     /// 名前のあるタブのディスク上の状態。判定しない (無名、記録なし、stat の失敗) ときは None。
     pub(crate) fn disk_state_of(&self, idx: usize) -> Option<DiskState> {
         let ed = &self.tabs[idx].ed;
-        let path = ed.path.as_ref()?;
+        let DocPath::Local(path) = ed.path.as_ref()? else {
+            return None; // リモートは S11
+        };
         let rec = ed.disk_stamp?;
         let cur = textio::disk_stamp(path).ok()?;
         Some(textio::disk_state(rec, cur))
@@ -232,8 +262,8 @@ impl App {
     }
 
     fn do_reload(&mut self, idx: usize) {
-        let Some(path) = self.tabs[idx].ed.path.clone() else {
-            return;
+        let Some(DocPath::Local(path)) = self.tabs[idx].ed.path.clone() else {
+            return; // リモートは S11
         };
         match Self::read_file(&path) {
             Ok((doc, stamp)) => {
@@ -257,10 +287,10 @@ impl App {
                     return;
                 }
                 let id = self.tabs[idx].id;
-                let detail = self.tabs[idx].ed.path.clone().unwrap_or_default();
+                let detail = self.path_text(idx);
                 self.ask(
                     RELOAD_CHANGED_MSG,
-                    &detail.display().to_string(),
+                    &detail,
                     &["破棄・再読み込み", "無視"],
                     1,
                     move |a, i| {
@@ -285,17 +315,23 @@ impl App {
         let Some(idx) = self.index_of(id) else {
             return done(self, false);
         };
-        if let Some(p) = &path
+        let new_doc = path.as_ref().map(|p| DocPath::Local(p.clone()));
+        if let (Some(p), Some(nd)) = (&path, &new_doc)
             && self
                 .tabs
                 .iter()
-                .any(|t| t.id != id && t.ed.path.as_deref().is_some_and(|q| same_path(q, p)))
+                .any(|t| t.id != id && t.ed.path.as_ref().is_some_and(|q| same_doc_path(q, nd)))
         {
             self.error_dialog(&format!("既に別のタブで開いています: {}", p.display()));
             return done(self, false);
         }
         let ed = &self.tabs[idx].ed;
-        let Some(target) = path.clone().or_else(|| ed.path.clone()) else {
+        let Some(target) = path.clone().map(DocPath::Local).or_else(|| ed.path.clone()) else {
+            return done(self, false);
+        };
+        let DocPath::Local(target) = target else {
+            // リモートの保存は S11
+            self.error_dialog(REMOTE_TODO_MSG);
             return done(self, false);
         };
         // 上書きは今の文字コード、名前を付けて保存は UTF-8
@@ -316,7 +352,7 @@ impl App {
         }
         let stamp = textio::disk_stamp(&target).ok().flatten();
         let ed = &mut self.tabs[idx].ed;
-        let orphan = ed.saved(path, stamp);
+        let orphan = ed.saved(new_doc, stamp);
         ed.encoding = encoding;
         if let Some(p) = orphan {
             remove_quiet(&p);
@@ -334,12 +370,14 @@ impl App {
         };
         let ed = &self.tabs[idx].ed;
         let (initial, dir) = match &ed.path {
-            Some(p) => (
+            Some(DocPath::Local(p)) => (
                 p.file_name()
                     .map(|n| n.to_string_lossy().into_owned())
                     .unwrap_or_default(),
                 p.parent().map(Path::to_path_buf),
             ),
+            // リモートのタブの「名前を付けて保存」は S13
+            Some(p @ DocPath::Remote(_)) => (p.file_name(), None),
             None => (suggest_name(&ed.title(), cfg!(windows)), None),
         };
         let link = self.link();
@@ -371,10 +409,10 @@ impl App {
                 done(self, quitting);
             }
             Some(DiskState::Changed) => {
-                let detail = self.tabs[idx].ed.path.clone().unwrap_or_default();
+                let detail = self.path_text(idx);
                 self.ask(
                     SAVE_CHANGED_MSG,
-                    &detail.display().to_string(),
+                    &detail,
                     &["上書き保存", "キャンセル"],
                     1,
                     move |a, i| {
@@ -411,10 +449,10 @@ impl App {
         let Some(idx) = self.index_of(id) else {
             return cb(self, false);
         };
-        let detail = self.tabs[idx].ed.path.clone().unwrap_or_default();
+        let detail = self.path_text(idx);
         self.ask(
             "変更を保存しますか?",
-            &detail.display().to_string(),
+            &detail,
             &["保存", "保存しない", "キャンセル"],
             2,
             move |a, i| match i {
@@ -575,6 +613,7 @@ impl App {
     /// 確認が済んだ後で、アプリを終わらせる。
     fn finish_quit(&mut self) {
         use slint::ComponentHandle;
+        self.remote.close();
         if let Some(h) = self.help.take() {
             let _ = h.hide();
         }
