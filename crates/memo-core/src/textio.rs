@@ -425,6 +425,14 @@ pub struct DiskStamp {
 }
 
 impl DiskStamp {
+    /// SFTP の属性 (mtime は秒の粒度) から作る。
+    pub fn from_secs(mtime_secs: i64, size: u64) -> Self {
+        DiskStamp {
+            mtime_ns: mtime_secs as i128 * 1_000_000_000,
+            size,
+        }
+    }
+
     fn from_metadata(m: &fs::Metadata) -> io::Result<Self> {
         let mtime = m.modified()?;
         let mtime_ns = match mtime.duration_since(UNIX_EPOCH) {

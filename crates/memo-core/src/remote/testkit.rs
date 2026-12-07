@@ -798,7 +798,19 @@ impl russh_sftp::server::Handler for Sftp {
         let v = match fs::canonicalize(&l) {
             Ok(c) if c.starts_with(&self.shared.root) => remote_of(&self.shared, &c),
             Ok(_) => "/".to_owned(),
-            Err(_) => self.norm(&path),
+            // OpenSSH の動き: 最後の部分が無くても、親を解決して付ける。親も無ければ NoSuchFile
+            Err(_) => {
+                let n = self.norm(&path);
+                let (parent, base) = n.rsplit_once('/').unwrap_or(("", &n));
+                let pl = local_of(&self.shared, if parent.is_empty() { "/" } else { parent });
+                match fs::canonicalize(&pl) {
+                    Ok(c) if c.starts_with(&self.shared.root) => {
+                        let p = remote_of(&self.shared, &c);
+                        format!("{}/{}", p.trim_end_matches('/'), base)
+                    }
+                    _ => return Err(StatusCode::NoSuchFile),
+                }
+            }
         };
         Ok(Name {
             id,

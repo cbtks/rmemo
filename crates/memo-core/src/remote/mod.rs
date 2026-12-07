@@ -28,14 +28,19 @@ use zeroize::Zeroizing;
 use crate::location::RemoteLocation;
 use crate::osdep::{self, Env, Os};
 use crate::sshconfig::{self, SshConfig, SshConfigError};
+use crate::textio::DecodeError;
 
 mod auth;
 mod connect;
+pub mod fs;
+#[cfg(test)]
+mod fs_tests;
 mod hostkey;
 #[cfg(any(test, feature = "testkit"))]
 pub mod testkit;
 #[cfg(test)]
 mod tests;
+pub mod worker;
 
 pub use hostkey::fingerprint_sha256;
 
@@ -81,6 +86,8 @@ pub enum RemoteError {
     UserUnknown(String),
     /// ~/.ssh/config の読み込みと解決のエラー。
     Config(SshConfigError),
+    /// どの文字コードでも復号できない (ファイルの内容の問題。利用者には `開けません:` を付けずに見せる)。
+    Decode(DecodeError),
     /// 上のどれでもない失敗 (そのままの文言)。
     Other(String),
 }
@@ -133,6 +140,7 @@ impl fmt::Display for RemoteError {
                 "ユーザー名を決められません。場所に user@ を書くか、~/.ssh/config に User を書いてください: {h}"
             ),
             RemoteError::Config(e) => write!(f, "{e}"),
+            RemoteError::Decode(e) => write!(f, "{e}"),
         }
     }
 }
@@ -163,6 +171,7 @@ impl RemoteError {
             RemoteError::PermissionDenied(_) => "PermissionDenied",
             RemoteError::TooLarge { .. } => "TooLarge",
             RemoteError::UserUnknown(_) => "UserUnknown",
+            RemoteError::Decode(_) => "DecodeError",
             RemoteError::Config(_) => "RemoteError",
             RemoteError::Other(_) => "RemoteError",
         }
