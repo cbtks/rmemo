@@ -156,6 +156,14 @@ pub fn drive_of(os: Os, path: &str) -> String {
     if os != Os::Windows {
         return String::new();
     }
+    // canonicalize が返す verbatim 形式 (`\\?\C:\…`、`\\?\UNC\server\share\…`) は、普通の形に直して見る
+    let plain;
+    let path = if let Some(rest) = path.strip_prefix("\\\\?\\UNC\\") {
+        plain = format!("\\\\{rest}");
+        plain.as_str()
+    } else {
+        path.strip_prefix("\\\\?\\").unwrap_or(path)
+    };
     let b: Vec<char> = path.chars().collect();
     let sep = |c: char| c == '\\' || c == '/';
     // UNC: \\server\share
@@ -417,6 +425,12 @@ mod tests {
         );
         assert_eq!(drive_of(w, "\\\\server\\share"), "\\\\server\\share\\");
         assert_eq!(drive_of(w, "relative\\x"), "");
+        // canonicalize の verbatim 形式
+        assert_eq!(drive_of(w, "\\\\?\\C:\\Users\\me"), "C:\\");
+        assert_eq!(
+            drive_of(w, "\\\\?\\UNC\\server\\share\\dir"),
+            "\\\\server\\share\\"
+        );
     }
 
     #[test]

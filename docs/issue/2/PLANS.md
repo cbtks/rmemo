@@ -937,6 +937,9 @@
     - `~` は先頭だけ展開し、`%d` などで展開した結果は、もう一度展開しない。
     - paramiko (すべての `~` を置き換える) とは、意図して変えた。
   - ほかに、パスの区切りを `/` と決めつけたテストが 3 件あった。これはテストを直した。
+  - 2 回目の CI では、windows-latest で memo-core 580 件が PASS し、rmemo は 1 件が失敗した (`drive_box_is_shown_on_windows`)。
+    - 原因: canonicalize が返す verbatim 形式 (`\\?\C:\…`) から、`localfs::drive_of` がドライブを取れなかった。
+    - `drive_of` で、verbatim 形式を普通の形に直してから見るようにした。テストも足した。
 
 ## 改訂履歴
 
