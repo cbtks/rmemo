@@ -90,6 +90,8 @@ impl App {
             ""
         };
         ui.set_encoding_text(enc.into());
+        // 読み込みに失敗した未読み込みのタブには、「再試行」のボタンを出す
+        ui.set_retry_visible(t.ed.load_error().is_some());
         // リモートのタブだけ、場所を出す (ローカルでは隠す)
         let loc = match &t.ed.path {
             Some(p @ memo_core::location::DocPath::Remote(_)) => p.display_full(),

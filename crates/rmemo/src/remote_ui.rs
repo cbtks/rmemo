@@ -20,7 +20,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use memo_core::editor::Editor;
+use memo_core::editor::{Editor, LoadState};
 use memo_core::location::{DocPath, RemoteLocation};
 use memo_core::remote::worker::{
     BUSY_MSG, BUSY_SAVE_MSG, CANCELLED_MSG, Job, JobCtx, JobResult, RemoteWorker, WorkerEvent,
@@ -108,6 +108,11 @@ enum SaveOut {
     /// 書いた (実際に書いた場所、保存の後のディスクの状態)。
     Saved(RemoteLocation, Option<DiskStamp>),
 }
+
+/// 別の操作が動いているとき、未読み込みのタブの読み込みをやり直すまでの時間。
+pub const LOAD_RETRY_MS: u64 = 200;
+/// C-g で読み込みを取り消したときの理由 (元の版と同じ)。
+pub const CANCELLED_LOAD_REASON: &str = "取り消しました";
 
 /// 結果とプロンプトを受け取る間隔。
 pub const POLL_MS: u64 = 30;
@@ -365,10 +370,11 @@ impl App {
     /// 始められなかった (別の操作が実行中) ときは false (`done` は呼ばない)。
     pub fn open_remote(&mut self, loc: RemoteLocation, done: Option<OpenDone>) -> bool {
         let done: OpenDone = done.unwrap_or_else(|| Box::new(|_, _| {}));
-        // 字面が同じなら、接続せずに既存のタブへ (未読み込みなら読み込むのは S12)
+        // 字面が同じなら、接続せずに既存のタブへ (未読み込みなら読み込む)
         if let Some(i) = self.find_remote_tab(&loc, None, None) {
             self.select_tab(i);
             let id = self.tabs[i].id;
+            self.ensure_loaded(id, true);
             done(self, Some(id));
             return true;
         }
@@ -395,6 +401,7 @@ impl App {
                         a.select_tab(i);
                         a.set_echo(format!("既に開いています: {}", real.display_full()));
                         let id = a.tabs[i].id;
+                        a.ensure_loaded(id, true);
                         done(a, Some(id));
                     } else {
                         a.read_remote(l2, real, done);
@@ -441,6 +448,132 @@ impl App {
             ),
             None,
         );
+    }
+
+    /// 現在のタブが未読み込みなら、読み込みを始める (復元のあとなど)。
+    pub(crate) fn ensure_current_loaded(&mut self) {
+        let id = self.tabs[self.cur].id;
+        self.ensure_loaded(id, false);
+    }
+
+    /// 「再試行」のボタン: 表示中のタブを読み込み直す。
+    pub(crate) fn retry_load(&mut self) {
+        let id = self.tabs[self.cur].id;
+        self.ensure_loaded(id, true);
+    }
+
+    /// 未読み込みのタブ `id` が表示されていれば、接続して読み込む (元の `ensure_loaded`)。
+    /// 読み込みに失敗したタブは、`force` (再試行) のときだけ読み直す。別の操作が動いていれば、
+    /// 200ms 後にやり直す。
+    pub fn ensure_loaded(&mut self, id: u64, force: bool) {
+        let Some(idx) = self.index_of(id) else { return };
+        if idx != self.cur {
+            return;
+        }
+        let ed = &self.tabs[idx].ed;
+        let Some(DocPath::Remote(loc)) = ed.path.clone() else {
+            return;
+        };
+        match ed.load_state() {
+            LoadState::Loaded | LoadState::Loading => return,
+            LoadState::Failed(_) if !force => return,
+            _ => {}
+        }
+        if self.remote.busy() {
+            if *ed.load_state() != LoadState::Waiting {
+                self.tabs[idx].ed.begin_waiting();
+                self.tabs[idx].layout.clear();
+                let link = self.link.clone();
+                slint::Timer::single_shot(Duration::from_millis(LOAD_RETRY_MS), move || {
+                    link.post(Box::new(move |a| a.load_again(id, force)));
+                });
+            }
+            return;
+        }
+        self.tabs[idx].ed.begin_loading();
+        self.tabs[idx].layout.clear();
+        let l2 = loc.clone();
+        let job = Job::new(move |c: JobCtx| async move {
+            c.progress.say(format!("{} に接続しています...", l2.host));
+            c.manager.connect(&l2).await?;
+            let real = remote::fs::resolve(&c.manager, &l2).await?;
+            let real = c.manager.canonical(&real);
+            c.progress
+                .say(format!("読み込んでいます: {}", l2.display_full()));
+            // stamp は読む前に取る
+            let (doc, stamp) = remote::fs::read_with_stamp(&c.manager, &l2).await?;
+            Ok::<_, RemoteError>((real, doc, stamp))
+        });
+        let label = format!("{} に接続しています...", loc.host);
+        let l2 = loc.clone();
+        let started = self.remote_start(
+            &label,
+            Some(loc),
+            job,
+            Box::new(move |a, r| a.loaded(id, l2, r)),
+            Some(Box::new(move |a| a.load_failed(id, CANCELLED_LOAD_REASON))),
+        );
+        if !started {
+            self.tabs[idx].ed.reset_unloaded();
+            self.tabs[idx].layout.clear();
+        }
+    }
+
+    /// 待っていたタブを、200ms 後にもう一度試す。
+    pub(crate) fn load_again(&mut self, id: u64, force: bool) {
+        let Some(idx) = self.index_of(id) else { return };
+        if *self.tabs[idx].ed.load_state() == LoadState::Waiting {
+            self.tabs[idx].ed.reset_unloaded();
+            self.tabs[idx].layout.clear();
+            self.ensure_loaded(id, force);
+        }
+    }
+
+    /// 読み込みの結果を、未読み込みのタブに入れる。
+    fn loaded(&mut self, id: u64, loc: RemoteLocation, r: JobResult) {
+        let Some(idx) = self.tab_at(id, &loc) else {
+            return;
+        };
+        match unpack::<(RemoteLocation, Document, Option<DiskStamp>)>(r) {
+            Err(e) => {
+                log("[rmemo] remote restore failed");
+                self.load_failed(id, &e.text);
+            }
+            Ok((real, doc, stamp)) => {
+                let t = &mut self.tabs[idx];
+                t.ed.remote_real = Some(real);
+                t.ed.fill_loaded(&doc, stamp);
+                t.layout.clear();
+                t.top = Default::default();
+                t.hscroll = 0.0;
+                t.goal_x = None;
+                if doc.encoding == TextEncoding::Cp932 {
+                    // C-x C-f と同じ知らせ
+                    self.set_echo(opened_as_cp932_text(&loc.display_full()));
+                } else {
+                    self.set_echo(format!("開きました: {}", loc.display_full()));
+                }
+                self.refresh(true);
+            }
+        }
+    }
+
+    /// 未読み込みのまま、理由を本文に出す (「再試行」のボタンは `update_status` が出す)。
+    /// エントリはセッションに残る。
+    pub(crate) fn load_failed(&mut self, id: u64, reason: &str) {
+        let Some(idx) = self.index_of(id) else { return };
+        let t = &mut self.tabs[idx];
+        t.ed.fail_load(reason);
+        t.layout.clear();
+        t.top = Default::default();
+        t.hscroll = 0.0;
+        let full =
+            t.ed.path
+                .as_ref()
+                .map(DocPath::display_full)
+                .unwrap_or_default();
+        self.set_echo(format!("読み込めません: {full}: {reason}"));
+        self.refresh(false);
     }
 
     /// タブ `id` がまだあって、場所が `loc` のままか。

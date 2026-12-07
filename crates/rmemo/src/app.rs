@@ -414,6 +414,7 @@ impl App {
             });
         }
         on!(on_typed, |a, t| a.on_typed(&t));
+        on!(on_retry_load, |a| a.retry_load());
         on!(on_left_pressed, |a, x, y, shift| a
             .on_left_pressed(x, y, shift));
         on!(on_dragged, |a, x, y| a.on_dragged(x, y));
@@ -1157,6 +1158,12 @@ impl App {
         }
         // タブの切り替えや開閉は、入力欄からフォーカスが外れる操作
         self.search_focus_lost();
+        // 表示した未読み込みのタブは、続けて読み込む (元の版の `_on_tab_changed` の after_idle)
+        if !self.tabs[self.cur].ed.is_loaded() {
+            let id = self.tabs[self.cur].id;
+            self.link
+                .post(Box::new(move |a| a.ensure_loaded(id, false)));
+        }
     }
 
     // ---- IME ----

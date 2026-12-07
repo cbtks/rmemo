@@ -96,6 +96,9 @@ export component MainWindow inherits Window {
 
     // ---- ステータスバー ----
     in property <string> echo;
+    // 読み込みに失敗した未読み込みのタブの「再試行」のボタン
+    in property <bool> retry-visible;
+    callback retry-load();
     in property <string> pos-text;
     // リモートのタブの場所 (host:path)。ローカルのタブでは空で、出さない
     in property <string> location-text;
@@ -417,6 +420,31 @@ export component MainWindow inherits Window {
                             color: Pal.bar-fg;
                             vertical-alignment: center;
                         }
+                    }
+                }
+            }
+
+            // 読み込みに失敗したタブの「再試行」(編集領域の中央、上から 7 割の高さ)
+            if root.retry-visible: Rectangle {
+                width: max(72px, retry-text.preferred-width + 24px);
+                height: 28px;
+                x: view.x + (view.width - self.width) / 2;
+                y: view.y + view.height * 0.7 - self.height / 2;
+                background: Pal.tab-bg;
+                border-width: 1px;
+                border-color: Pal.border;
+                border-radius: 3px;
+
+                retry-text := Text {
+                    text: "再試行";
+                    color: Pal.fg;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                TouchArea {
+                    clicked => {
+                        root.retry-load();
                     }
                 }
             }

@@ -5,7 +5,7 @@
 //! 後半は、元の版の `tests/test_tk_remote.py` の、開く、保存、再読み込み、終了、表示のテストの移植。
 //! 元の版が monkeypatch で作った失敗は、サーバーのつまみ (`Knobs::fail_rename` など) で起こす。
 //! 元の版の「ファイルのダイアログ」を通るもの (`find-file` の `open_answer`、`write-file` の
-//! `save_answer` がリモートの場所を返す) は S13、セッションの復元と遅延読み込みは S12 で移す。
+//! `save_answer` がリモートの場所を返す) は S13 で移す。末尾の「セッションの復元」は S12 の移植。
 
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -1640,7 +1640,15 @@ fn quit_stat_failure_is_treated_as_same() {
 fn unloaded_tab_cannot_be_saved() {
     let r = R::key();
     let loc = r.rloc("a.txt");
-    let id = r.run(|a| a.add_tab(memo_core::editor::Editor::unloaded_remote(loc)));
+    // 読み込みを始めずに表示する (`select_tab` は読み込みを始める)
+    let id = r.run(|a| {
+        let t = a.make_tab(memo_core::editor::Editor::unloaded_remote(loc));
+        let id = t.id;
+        a.tabs.push(t);
+        a.cur = a.tabs.len() - 1;
+        a.refresh(false);
+        id
+    });
     let res = Flags::default();
     r.save_start(id, false, &res);
     assert_eq!(*res.borrow(), vec![false]);
@@ -1653,4 +1661,488 @@ fn unloaded_tab_cannot_be_saved() {
     r.run(|a| a.request_close_tab(i));
     assert!(!r.alive(id));
     assert!(r.chooses().is_empty());
+}
+
+// ====================================================================================
+// セッションの復元と遅延読み込み (元の版の test_tk_remote.py の「セッションの復元」の移植)
+// ====================================================================================
+
+use memo_core::editor::{Editor, LoadState};
+
+impl R {
+    /// session.json を書いて復元する。表示したメッセージ。
+    fn restore(&self, tabs: &[(String, usize)], active: usize) -> Vec<String> {
+        let entries: Vec<String> = tabs
+            .iter()
+            .map(|(p, c)| {
+                format!(
+                    "{{\"path\": {}, \"untitled\": false, \"cursor\": {c}}}",
+                    jstr(p)
+                )
+            })
+            .collect();
+        let json = format!(
+            "{{\"tabs\": [{}], \"active\": {active}}}",
+            entries.join(", ")
+        );
+        std::fs::create_dir_all(&self.f.data).unwrap();
+        std::fs::write(self.f.data.join("session.json"), json).unwrap();
+        self.run(|a| a.restore_session())
+    }
+
+    fn ids(&self) -> Vec<u64> {
+        self.f.app.borrow().tabs.iter().map(|t| t.id).collect()
+    }
+
+    fn state(&self, id: u64) -> LoadState {
+        self.with_ed(id, |e| e.load_state().clone())
+    }
+
+    fn session(&self) -> memo_core::storage::Session {
+        memo_core::storage::Storage::at(&self.f.data, memo_core::osdep::Os::current())
+            .load_session()
+            .unwrap()
+    }
+
+    fn session_paths(&self) -> (Vec<String>, usize) {
+        let s = self.session();
+        (s.tabs.iter().map(|t| t.path.clone()).collect(), s.active)
+    }
+
+    fn connects(&self, name: &str) -> u32 {
+        self.f
+            .app
+            .borrow()
+            .remote
+            .worker_if_spawned()
+            .map_or(0, |w| w.manager().connects(&self.rloc(name)))
+    }
+
+    fn spawned(&self) -> bool {
+        self.f.app.borrow().remote.worker_if_spawned().is_some()
+    }
+
+    fn retry_visible(&self) -> bool {
+        self.run(|a| a.refresh(false));
+        self.f.ui.get_retry_visible()
+    }
+
+    /// 接続を遅らせる (取り消しの試験用)。
+    fn set_delay(&self, d: Duration) {
+        self.env.knobs().lock().unwrap().delay = d;
+    }
+}
+
+/// JSON の文字列。
+fn jstr(s: &str) -> String {
+    format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+fn entry(r: &R, name: &str, cursor: usize) -> (String, usize) {
+    (r.rloc(name).to_string(), cursor)
+}
+
+#[test]
+fn restore_does_not_connect_until_tab_is_shown() {
+    let r = R::key();
+    std::fs::write(r.file("a.txt"), "alpha\n").unwrap();
+    std::fs::write(r.file("b.txt"), "beta\n").unwrap();
+    let msgs = r.restore(&[entry(&r, "a.txt", 3), entry(&r, "b.txt", 1)], 1);
+    assert!(msgs.is_empty());
+    let ids = r.ids();
+    let (a, b) = (ids[0], ids[1]);
+    // 復元の時点では読み込まない
+    assert!(!r.with_ed(a, |e| e.is_loaded()));
+    assert_eq!(r.path(a), Some(DocPath::Remote(r.rloc("a.txt"))));
+    assert_eq!(r.f.app.borrow().cur, 1);
+    // 表示された b だけ読み込む
+    assert_eq!(r.state(b), LoadState::Loading);
+    r.settle();
+    assert_eq!(r.text(b), "beta\n");
+    assert!(!r.modified(b));
+    assert_eq!(r.with_ed(b, |e| e.cursor()), 1);
+    assert_eq!(r.connects("b.txt"), 1);
+    assert!(!r.with_ed(a, |e| e.is_loaded()));
+    assert!(!r.modified(a));
+    assert_eq!(r.with_ed(a, |e| e.session_cursor()), 3);
+    assert_eq!(r.echo(), format!("開きました: {}", r.shown("b.txt")));
+    // 未読み込みのタブも、順序と有効なタブを保ってセッションに残る
+    r.run(|a| a.save_session_now());
+    assert_eq!(
+        r.session_paths(),
+        (
+            vec![r.rloc("a.txt").to_string(), r.rloc("b.txt").to_string()],
+            1
+        )
+    );
+    // 保存の対象にならない
+    let res = Flags::default();
+    r.save_start(a, false, &res);
+    assert_eq!(*res.borrow(), vec![false]);
+    assert!(r.echo().contains("未読み込み"));
+    // 閉じる、終了で確認しない
+    let res = Flags::default();
+    r.quit_start(&res);
+    assert_eq!(*res.borrow(), vec![true]);
+    assert!(r.chooses().is_empty());
+    let i = r.idx(a);
+    r.run(|app| app.request_close_tab(i));
+    assert!(!r.alive(a) && r.chooses().is_empty());
+    r.run(|a| a.save_session_now());
+    assert_eq!(r.session_paths().0, vec![r.rloc("b.txt").to_string()]);
+}
+
+#[test]
+fn restore_with_local_active_tab_spawns_no_worker() {
+    // 表示されないリモートのタブは、接続せず、ワーカーのスレッドも作らない
+    let r = R::key();
+    let local = r.f.data.join("local.txt");
+    std::fs::create_dir_all(&r.f.data).unwrap();
+    std::fs::write(&local, "local\n").unwrap();
+    let tabs = [entry(&r, "a.txt", 0), (local.display().to_string(), 0)];
+    r.restore(&tabs, 1);
+    assert!(!r.spawned());
+    assert!(!r.busy());
+    assert_eq!(r.remote_tabs(), 1);
+    // 選ぶと、そのとき読み込む
+    std::fs::write(r.file("a.txt"), "alpha\n").unwrap();
+    let a = r.ids()[0];
+    r.select(a);
+    assert!(r.busy());
+    r.settle();
+    assert_eq!(r.text(a), "alpha\n");
+}
+
+#[test]
+fn restored_tab_loads_when_selected_and_restores_cursor() {
+    let r = R::key();
+    std::fs::write(r.file("a.txt"), "alpha\n").unwrap();
+    std::fs::write(r.file("b.txt"), "beta\n").unwrap();
+    r.restore(&[entry(&r, "a.txt", 3), entry(&r, "b.txt", 0)], 1);
+    r.settle();
+    let ids = r.ids();
+    let (a, b) = (ids[0], ids[1]);
+    assert_eq!(r.text(b), "beta\n");
+    r.select(a);
+    r.settle();
+    assert_eq!(r.text(a), "alpha\n");
+    assert_eq!(r.with_ed(a, |e| e.cursor()), 3);
+    assert!(!r.modified(a));
+    assert_eq!(r.state(a), LoadState::Loaded);
+    // 編集できる
+    r.run(|app| app.tab_mut().ed.type_text("X"));
+    assert!(r.modified(a));
+}
+
+#[test]
+fn restore_failure_shows_reason_keeps_entry_and_retries() {
+    let r = R::key();
+    r.restore(&[entry(&r, "missing.txt", 0)], 0);
+    r.settle();
+    let t = r.ids()[0];
+    let LoadState::Failed(reason) = r.state(t) else {
+        panic!("失敗のはず: {:?}", r.state(t));
+    };
+    assert!(!r.modified(t));
+    assert!(r.text(t).starts_with("読み込めませんでした"));
+    assert!(r.text(t).contains(&reason));
+    assert!(r.retry_visible());
+    assert_eq!(
+        r.echo(),
+        format!("読み込めません: {}: {reason}", r.shown("missing.txt"))
+    );
+    assert!(r.errors().is_empty());
+    // 次回も復元を試みる
+    r.run(|a| a.save_session_now());
+    assert_eq!(r.session_paths().0, vec![r.rloc("missing.txt").to_string()]);
+    // 自動では読み直さない (表示し直しても)
+    r.run(|a| a.new_tab());
+    r.select(t);
+    assert!(!r.busy());
+    assert!(matches!(r.state(t), LoadState::Failed(_)));
+    // 「再試行」
+    std::fs::write(r.file("missing.txt"), "now here\n").unwrap();
+    r.f.ui.invoke_retry_load();
+    r.settle();
+    assert_eq!(r.text(t), "now here\n");
+    assert_eq!(r.state(t), LoadState::Loaded);
+    assert!(!r.retry_visible());
+}
+
+#[test]
+fn restore_cancel_with_c_g_leaves_tab_retryable() {
+    let r = R::key();
+    std::fs::write(r.file("a.txt"), "x\n").unwrap();
+    r.set_delay(Duration::from_millis(1500));
+    r.restore(&[entry(&r, "a.txt", 0)], 0);
+    let t = r.ids()[0];
+    assert!(r.busy());
+    assert_eq!(r.state(t), LoadState::Loading);
+    r.f.ctrl("g");
+    assert!(!r.busy());
+    assert_eq!(r.state(t), LoadState::Failed("取り消しました".into()));
+    assert!(r.retry_visible());
+    assert_eq!(
+        r.echo(),
+        format!("読み込めません: {}: 取り消しました", r.shown("a.txt"))
+    );
+    // 遅れて来た結果は無視する
+    std::thread::sleep(Duration::from_millis(100));
+    r.poll_once();
+    r.set_delay(Duration::ZERO);
+    assert_eq!(r.state(t), LoadState::Failed("取り消しました".into()));
+    r.f.ui.invoke_retry_load();
+    r.settle();
+    assert_eq!(r.text(t), "x\n");
+}
+
+#[test]
+fn c_g_cancels_load_started_by_retry_button() {
+    let r = R::key();
+    r.restore(&[entry(&r, "a.txt", 0)], 0); // まだ無いファイル
+    r.settle();
+    let t = r.ids()[0];
+    assert!(matches!(r.state(t), LoadState::Failed(_)));
+    std::fs::write(r.file("a.txt"), "x\n").unwrap();
+    r.set_delay(Duration::from_millis(1500));
+    r.f.ui.invoke_retry_load();
+    assert!(r.busy());
+    assert_eq!(r.state(t), LoadState::Loading);
+    assert!(!r.retry_visible()); // 押すとボタンは消える
+    r.f.ctrl("g");
+    assert!(!r.busy());
+    assert_eq!(r.state(t), LoadState::Failed("取り消しました".into()));
+    assert!(r.retry_visible());
+    r.set_delay(Duration::ZERO);
+}
+
+#[test]
+fn restore_invalid_and_duplicate_remote_entries() {
+    let r = R::key();
+    let a = r.rloc("a.txt").to_string();
+    let dup = r.rloc("./a.txt").to_string();
+    let msgs = r.restore(&[(a, 0), (dup, 0), ("/ssh:bad".to_string(), 0)], 0);
+    assert_eq!(r.f.app.borrow().tabs.len(), 1);
+    assert_eq!(msgs.len(), 1, "{msgs:?}");
+    assert!(
+        msgs[0].starts_with("場所が不正なため復元しませんでした: /ssh:bad: "),
+        "{msgs:?}"
+    );
+    r.settle();
+}
+
+#[test]
+fn offline_restore_shows_failure_without_dialog() {
+    // 接続できない (サーバーが無い) ときも、起動は止まらず、タブに理由を出す
+    let r = R::key();
+    let a = r.rloc("a.txt");
+    let dead =
+        RemoteLocation::new(Some("user".into()), "127.0.0.1", Some(1), a.path.as_str()).unwrap();
+    let msgs = r.restore(&[(dead.to_string(), 0)], 0);
+    assert!(msgs.is_empty());
+    r.settle();
+    let t = r.ids()[0];
+    assert!(matches!(r.state(t), LoadState::Failed(_)));
+    assert!(r.errors().is_empty());
+    assert!(r.retry_visible());
+    assert!(
+        r.echo()
+            .starts_with(&format!("読み込めません: {}: ", dead.display_full()))
+    );
+}
+
+#[test]
+fn opening_unloaded_location_selects_and_loads_it() {
+    let r = R::key();
+    std::fs::write(r.file("a.txt"), "alpha\n").unwrap();
+    std::fs::write(r.file("b.txt"), "beta\n").unwrap();
+    r.restore(&[entry(&r, "a.txt", 0), entry(&r, "b.txt", 0)], 1);
+    r.settle();
+    let ids = r.ids();
+    let (a, b) = (ids[0], ids[1]);
+    assert_eq!(r.state(b), LoadState::Loaded);
+    assert_eq!(r.open(r.rloc("a.txt")), Some(a));
+    r.settle();
+    assert_eq!(r.text(a), "alpha\n");
+    assert_eq!(r.f.app.borrow().tabs.len(), 2);
+    assert_eq!(r.f.app.borrow().cur, 0);
+}
+
+#[test]
+fn opening_failed_tab_location_retries_it() {
+    let r = R::key();
+    r.restore(&[entry(&r, "a.txt", 0)], 0);
+    r.settle();
+    let t = r.ids()[0];
+    assert!(matches!(r.state(t), LoadState::Failed(_)));
+    std::fs::write(r.file("a.txt"), "now\n").unwrap();
+    assert_eq!(r.open(r.rloc("a.txt")), Some(t));
+    r.settle();
+    assert_eq!(r.text(t), "now\n");
+}
+
+#[test]
+fn busy_unloaded_tab_waits_then_loads() {
+    let r = R::key();
+    std::fs::write(r.file("a.txt"), "alpha\n").unwrap();
+    // 別の操作が動いている間に表示された未読み込みのタブは、待つ (200ms 後にやり直す)
+    assert!(r.start());
+    let t = r.run(|a| {
+        let t = a.make_tab(Editor::unloaded_remote(r.rloc("a.txt")));
+        let id = t.id;
+        a.tabs.push(t);
+        id
+    });
+    r.select(t);
+    assert_eq!(r.state(t), LoadState::Waiting);
+    r.settle();
+    assert_eq!(r.state(t), LoadState::Waiting); // 他の操作が終わっても、やり直しの時刻までは待つ
+    // 200ms 後のやり直し (タイマーの代わりに直に呼ぶ)
+    r.run(|a| a.load_again(t, false));
+    assert_eq!(r.state(t), LoadState::Loading);
+    r.settle();
+    assert_eq!(r.text(t), "alpha\n");
+    // 待っている間に別のタブへ移ったら、やり直しても読み込まない
+    let u = r.run(|a| {
+        let t = a.make_tab(Editor::unloaded_remote(r.rloc("b.txt")));
+        let id = t.id;
+        a.tabs.push(t);
+        id
+    });
+    assert!(r.start());
+    r.select(u);
+    assert_eq!(r.state(u), LoadState::Waiting);
+    r.run(|a| a.new_tab());
+    r.settle();
+    r.run(|a| a.load_again(u, false));
+    assert_eq!(r.state(u), LoadState::Unloaded);
+    assert!(!r.busy());
+}
+
+#[test]
+fn unloaded_tab_detects_cp932_when_loaded() {
+    let r = R::key();
+    std::fs::write(r.file("sjis.txt"), SJIS_BYTES).unwrap();
+    std::fs::write(r.file("u.txt"), "utf8\n").unwrap();
+    r.restore(&[entry(&r, "u.txt", 0), entry(&r, "sjis.txt", 2)], 0);
+    r.settle();
+    let ids = r.ids();
+    let (u, s) = (ids[0], ids[1]);
+    assert_eq!(r.state(u), LoadState::Loaded);
+    assert!(!r.with_ed(s, |e| e.is_loaded()));
+    r.run(|a| a.refresh(false));
+    assert_eq!(r.f.ui.get_encoding_text(), "UTF-8");
+    r.select(s);
+    // 読み込む前は文字コードを出さない
+    assert_eq!(r.state(s), LoadState::Loading);
+    assert_eq!(r.f.ui.get_encoding_text(), "");
+    r.settle();
+    assert_eq!(r.text(s), "日本語\n二行目\n");
+    assert_eq!(r.with_ed(s, |e| e.encoding), TextEncoding::Cp932);
+    assert!(!r.modified(s));
+    assert_eq!(r.with_ed(s, |e| e.cursor()), 2);
+    r.run(|a| a.refresh(false));
+    assert_eq!(r.f.ui.get_encoding_text(), "Shift_JIS");
+    // C-x C-f と同じ知らせ
+    assert_eq!(
+        r.echo(),
+        format!(
+            "Shift_JIS (CP932) として開きました: {}",
+            r.shown("sjis.txt")
+        )
+    );
+    r.set_text(s, "変更\n");
+    assert_eq!(r.save(s), vec![true]);
+    let bytes = std::fs::read(r.file("sjis.txt")).unwrap();
+    assert!(String::from_utf8(bytes).is_err()); // CP932 のまま書く
+    let doc = memo_core::textio::read_text(&r.file("sjis.txt"), memo_core::textio::AUTO_ENCODINGS)
+        .unwrap();
+    assert_eq!(doc.text, "変更\n");
+    assert_eq!(doc.encoding, TextEncoding::Cp932);
+}
+
+#[test]
+fn restored_unloaded_tab_matches_equivalent_location() {
+    let r = R::key();
+    r.alias_config();
+    std::fs::write(r.file("a.txt"), "x\n").unwrap();
+    let t = r.run(|a| {
+        let t = a.make_tab(Editor::unloaded_remote(r.rloc("a.txt")));
+        let id = t.id;
+        a.tabs.push(t);
+        id
+    });
+    let got = r.open(r.named(Some("user"), "alias", Some(r.env.port()), "a.txt"));
+    assert_eq!(got, Some(t));
+    r.settle();
+    assert_eq!(r.text(t), "x\n");
+    assert_eq!(r.remote_tabs(), 1);
+}
+
+#[test]
+fn disk_stamp_recorded_when_restored_tab_is_loaded() {
+    let r = R::key();
+    std::fs::write(r.file("a.txt"), "alpha\n").unwrap();
+    r.restore(&[entry(&r, "a.txt", 0)], 0);
+    r.settle();
+    let a = r.ids()[0];
+    assert_eq!(r.stamp(a), Some(r.real_stamp("a.txt")));
+    assert!(r.with_ed(a, |e| e.remote_real.is_some()));
+}
+
+#[test]
+fn python_session_with_remote_tabs_round_trips() {
+    // Python 版が書いた形 (remote_last を含む) を読み、書き戻しても同じ
+    let r = R::key();
+    let a = r.rloc("a.txt").to_string();
+    let b = r.rloc("b.txt").to_string();
+    std::fs::create_dir_all(&r.f.data).unwrap();
+    let json = format!(
+        "{{\"tabs\": [{{\"path\": {}, \"untitled\": false, \"cursor\": 7}}, \
+         {{\"path\": {}, \"untitled\": false, \"cursor\": 2}}], \"active\": 1, \
+         \"remote_last\": {{\"host\": \"h\", \"dir\": \"/d\", \"tab\": \"/e\", \"local_dir\": \"/l\"}}}}",
+        jstr(&a),
+        jstr(&b)
+    );
+    std::fs::write(r.f.data.join("session.json"), json).unwrap();
+    std::fs::write(r.file("b.txt"), "beta\n").unwrap();
+    r.run(|a| a.restore_session());
+    r.settle();
+    let before = r.session().remote_last.clone();
+    assert!(before.is_some());
+    r.run(|a| a.save_session_now());
+    let after = r.session();
+    assert_eq!(after.remote_last, before);
+    assert_eq!(after.tabs[0].path, a);
+    assert_eq!(after.tabs[0].cursor, 7); // 読み込んでいないタブのカーソルを保つ
+    assert_eq!(after.tabs[1].cursor, 2);
+    assert_eq!(after.active, 1);
+}
+
+#[test]
+fn unloaded_tab_is_not_checked_for_external_change_or_autosaved() {
+    let r = R::key();
+    std::fs::write(r.file("a.txt"), "x\n").unwrap();
+    let local = r.f.data.join("l.txt");
+    std::fs::create_dir_all(&r.f.data).unwrap();
+    std::fs::write(&local, "l\n").unwrap();
+    r.restore(
+        &[entry(&r, "a.txt", 0), (local.display().to_string(), 0)],
+        1,
+    );
+    let a = r.ids()[0];
+    r.select(a);
+    r.settle(); // 読み込む
+    // 読み込み前のタブでの再読み込みは何もしない
+    let u = r.run(|app| {
+        let t = app.make_tab(Editor::unloaded_remote(r.rloc("c.txt")));
+        let id = t.id;
+        app.tabs.push(t);
+        id
+    });
+    let i = r.idx(u);
+    r.run(|app| app.remote_reload(i));
+    assert!(!r.busy());
+    let plan = r.f.app.borrow_mut().tabs[i].ed.autosave_poll(10_000);
+    assert_eq!(plan, AutosavePlan::Nothing);
 }

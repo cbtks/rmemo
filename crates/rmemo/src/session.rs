@@ -231,6 +231,9 @@ impl App {
         let msgs = self.restore_inner();
         self.session_ready = true;
         self.save_session_now();
+        // 起動時に表示される未読み込みのリモートのタブは、ここで読み込みを始める (元の版の
+        // `window.py` の `restore_session` と同じ。接続するのは表示するタブだけ)
+        self.ensure_current_loaded();
         msgs
     }
 
@@ -262,6 +265,7 @@ impl App {
 
         let before: Vec<u64> = self.tabs.iter().map(|t| t.id).collect();
         let mut seen: Vec<PathBuf> = Vec::new(); // 復元済みのファイルの解決済みパス
+        let mut seen_remote: Vec<String> = Vec::new(); // 復元済みのリモートの場所 (文字列)
         let mut by_entry: Vec<Option<u64>> = vec![None; data.tabs.len()];
         let mdir = self
             .storage
@@ -271,8 +275,28 @@ impl App {
 
         for (idx, e) in data.tabs.iter().enumerate() {
             if !e.untitled && e.path.starts_with("/ssh:") {
-                // TODO(S12): リモートのタブの復元 (未読み込みのタブ) に置き換える。それまでは復元しない。
-                msgs.push(format!("見つからないため復元しませんでした: {}", e.path));
+                // リモートのタブは接続せず「未読み込み」で作る。最初に表示したときに読み込む
+                let loc = match DocPath::parse(&e.path) {
+                    Ok(DocPath::Remote(l)) => l,
+                    Ok(_) => continue,
+                    Err(ex) => {
+                        msgs.push(format!(
+                            "場所が不正なため復元しませんでした: {}: {ex}",
+                            e.path
+                        ));
+                        continue;
+                    }
+                };
+                let key = loc.to_string();
+                if seen_remote.contains(&key) {
+                    continue;
+                }
+                seen_remote.push(key);
+                let mut ed = Editor::unloaded_remote(loc);
+                ed.set_cursor_offset(e.cursor);
+                let t = self.make_tab(ed);
+                by_entry[idx] = Some(t.id);
+                self.tabs.push(t);
                 continue;
             }
             let p = PathBuf::from(&e.path);
