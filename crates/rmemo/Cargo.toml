@@ -36,6 +36,7 @@ windows-sys = { version = "0.61", features = [
 ] }
 
 [dev-dependencies]
+memo-core = { path = "../memo-core", features = ["testkit"] }
 i-slint-backend-testing = "=1.19.1"
 
 [build-dependencies]

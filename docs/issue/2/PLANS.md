@@ -416,7 +416,7 @@
     - `default_newline`
 - 完了条件: `cargo test -p memo-core location` と `cargo test -p memo-core osdep` が PASS し、`make lint` が通る。
 
-### S4. memo-core: ssh_config  [ ] 未着手
+### S4. memo-core: ssh_config  [x] 完了
 - 担当: general-purpose
 - 依存: S3
 - 対象: `crates/memo-core/src/sshconfig.rs` (新規。自前のパーサー。S2 の決定により russh-config は使わない)
@@ -432,7 +432,7 @@
   - テスト: test_remote.py の config と `_parse_hop` の部分を移す。
 - 完了条件: `cargo test -p memo-core sshconfig` が PASS する。
 
-### S5. memo-core: テスト用の SFTP サーバー (testkit)  [ ] 未着手
+### S5. memo-core: テスト用の SFTP サーバー (testkit)  [x] 完了
 - 担当: general-purpose
 - 依存: S2
 - 対象:
@@ -797,6 +797,24 @@
     - `py_repr` は、表示できない文字の判定を近似で行う。まれな文字で差が出ることがある。
     - `DocPath::local` は `std::path::absolute` を使うので、`..` を畳まない。
     - ローカルの `same_place` は、存在しないファイルのときに親ディレクトリを canonicalize する。
+- 2026-12-07 S4: 自前の `sshconfig.rs` を作り、`osdep::local_user` を足した。
+  - テスト: sshconfig 22 件が PASS。
+  - 元の版 (paramiko) との差は次のとおり。
+    - `Match` は、`all`、`host`、`originalhost`、`user`、`localuser`、`final` だけを扱う。`exec` と、未知の条件の Match は適用しない (paramiko は `exec` を実行する)。
+    - `Include` は無視する (paramiko と同じ)。
+    - トークンは `%C`、`%l`、`%L`、`%n` を展開しない。
+    - 読み込みのエラーの `{e}` は、Rust の io::Error の文言になる。
+    - Windows では、Host を大文字と小文字を区別せずに照合する。
+  - ローカルのユーザー名を環境変数から得られないとき、`user` は空になる。S6 で、接続の前にエラーにする。
+- 2026-12-07 S5: `remote/testkit.rs` (同じプロセスの中で動く SSH と SFTP のサーバー、`SftpEnv`、`Knobs`) を作った。
+  - 依存に `russh =0.66.1` (ring)、`russh-sftp =4.0.0`、`tokio` を足した。`rand` は testkit 用の optional にした。
+  - テスト: testkit 8 件が PASS。RSA の鍵を作るので、デバッグビルドでは十数秒かかる。
+  - ワークスペースの全件 (memo-core 424 件、rmemo 176 件) が PASS する。`make lint` と、windows-gnu の clippy が通る。
+  - `sftp_server.py` との差は次のとおり。
+    - ユーザーは `user`、ホームは `/home/user`。
+    - uid と gid は、つまみの値を返す。
+    - Windows では、mode を仮想の表で持ち、symlink は使えない。
+    - 遅延 (`delay` / `delay_once`)、`fsetstat`、setstat での size と mtime の変更を足した。
 
 ## 改訂履歴
 
