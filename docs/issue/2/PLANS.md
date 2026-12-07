@@ -618,7 +618,7 @@
   - テスト: test_tk_remote.py の、復元に関わる部分を移す。
 - 完了条件: `cargo test -p rmemo tests_remote` が PASS する。
 
-### S13. UI: ファイルのダイアログ  [ ] 未着手
+### S13. UI: ファイルのダイアログ  [~] 実行中
 - 担当: general-purpose
 - 依存: S12
 - 対象: 決定 C (1) に従う。
@@ -743,7 +743,7 @@
 1. ~~未決 A〜D~~ → 2026-12-07 S2 で決定 (「方式」節)。
 2. ~~コマンドラインと二重起動での `/ssh:` の引数~~ → 2026-12-07 S2 で決定。(a) 元の版と同じく、ローカルのパスとして扱う。
 3. ~~進捗の文言がキー入力で消えない仕組み~~ → 2026-12-07 S10 で確かめた。元の版 (`window.py:634`) も、キーを押すたびに `echo("")` で消す。元の版に合わせ、消えない仕組みは作らない。
-4. **`remote_last.local_dir` の扱い**: Windows の Python 版が書いた `C:\...` を、Ubuntu で読んだときにどうするか。案は「存在しなければ無視する」。
+4. ~~`remote_last.local_dir` の扱い~~ → 2026-12-07 S13a で決めた。存在しなければ無視する。
 
 ### リスク
 
@@ -895,6 +895,22 @@
   - テスト: tests_remote 75 件 (3 回続けて PASS)。rmemo 252 件、memo-core 530 件が PASS。
   - 元の版との差: 別の操作が動いている間に「再試行」を押すと、待っている間だけ、失敗の文言の代わりに「未読み込み」の文言が出る。
   - 「再試行」のキーは足していない (元の版にも無い)。同じ場所を開き直しても、読み込み直せる。
+- 2026-12-07 S13a: ファイルのダイアログの本体と、ローカルのタブを作った。S13 は、計画のリスクの節に従い、S13a と S13b に分けた。
+  - memo-core に `localfs.rs` と `filedialog.rs` (GUI に依存しないダイアログのモデル) を足した。
+  - rmemo に `filedialog.rs` と `ui/filedialog.slint` を足した。ダイアログは、MainWindow の上に重ねて出す。
+  - `Dialogs::open_file` / `save_file` は `FileReq` を受け取り、`DocPath` を返す形に変えた。rfd の依存は外した。
+  - `remote_last` (tab、local_dir) を、閉じたときに保存する。
+  - テスト: localfs 26 件、filedialog 35 件、tests_filedialog 22 件。memo-core 591 件、rmemo 273 件が PASS。
+  - 決めたこと:
+    - Linux では、ドットファイルを隠さない (元の localfs.py の、Windows 以外のときの動きと同じ)。
+    - 未決事項 4: 存在しない `local_dir` (Windows が書いた `C:\...` など) は無視し、Documents、次にホームから始める。
+    - ダイアログの中のキー (Ctrl+Tab など) は、フォントのダイアログと同じく Slint の側で判定する。keymap と README のキー表は変えない。
+  - 手で確かめるもの (S19 / S20):
+    - ComboBox のポップアップ
+    - Ctrl+Tab が届くか
+    - 一覧をクリックしたあとの Return
+    - ダークテーマ
+    - Windows のドライブ欄と、隠しファイルを除くこと
 
 ## 改訂履歴
 

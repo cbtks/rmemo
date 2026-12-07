@@ -26,6 +26,7 @@ use memo_core::remote::worker::{
     BUSY_MSG, BUSY_SAVE_MSG, CANCELLED_MSG, Job, JobCtx, JobResult, RemoteWorker, WorkerEvent,
 };
 use memo_core::remote::{self, Logger, RemoteError, RemoteOptions};
+use memo_core::storage::PlaceTab;
 use memo_core::textio::{self, DiskStamp, DiskState, Document, TextEncoding};
 
 use crate::app::App;
@@ -946,8 +947,8 @@ impl App {
                 let alive = a.index_of(req.id).is_some();
                 match i {
                     0 if alive => a.remote_save(req.id, req.target, done, req.quitting, req.check),
-                    // ローカルに名前を付けて保存 (ファイルのダイアログの初めのタブをローカルにするのは S13)
-                    1 if alive => a.write_file(req.id, done),
+                    // ローカルに名前を付けて保存 (ファイルのダイアログはローカルのタブから始める)
+                    1 if alive => a.write_file_at(req.id, Some(PlaceTab::Local), done),
                     _ => done(a, false),
                 }
             },

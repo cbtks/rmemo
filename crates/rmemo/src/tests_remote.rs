@@ -967,6 +967,11 @@ fn save_failure_save_locally() {
     r.f.dialogs.answer_save(Some(&dest));
     r.f.dialogs.answer_choose(&[1]); // ローカルに名前を付けて保存
     assert_eq!(r.save(id), vec![true]);
+    // ファイルのダイアログはローカルのタブから始める (S13)
+    assert_eq!(
+        *r.f.dialogs.save_tabs.borrow(),
+        vec![Some(memo_core::storage::PlaceTab::Local)]
+    );
     assert_eq!(std::fs::read_to_string(&dest).unwrap(), "two\n");
     assert_eq!(r.path(id), Some(DocPath::Local(dest)));
     assert!(!r.modified(id));

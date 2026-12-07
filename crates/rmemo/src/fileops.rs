@@ -19,12 +19,13 @@ use memo_core::editor::{Editor, NOT_LOADED_MSG};
 use memo_core::location::DocPath;
 use memo_core::osdep;
 use memo_core::preview::abspath;
+use memo_core::storage::{PlaceTab, RemoteLast};
 use memo_core::textio::{
     self, AUTO_ENCODINGS, DiskStamp, DiskState, REPLACEMENT, ReadError, TextEncoding,
 };
 
 use crate::app::{App, Link};
-use crate::dialogs::Choice;
+use crate::dialogs::{Choice, FileReq};
 
 /// 続きの処理。引数は、流れが成功したか (先へ進んでよいか)。
 pub type Done = Box<dyn FnOnce(&mut App, bool)>;
@@ -118,7 +119,10 @@ impl App {
     /// ダイアログを出しているか。出している間は、キー、メニュー、マウスを受けない。
     pub fn modal_open(&self) -> bool {
         self.ui.upgrade().is_some_and(|ui| {
-            ui.get_dlg_visible() || ui.get_font_dlg_visible() || ui.get_secret_visible()
+            ui.get_dlg_visible()
+                || ui.get_font_dlg_visible()
+                || ui.get_secret_visible()
+                || ui.get_fd_visible()
         })
     }
 
@@ -232,7 +236,6 @@ impl App {
 
     /// 場所を開く。ローカルは `open_path`、リモートは `open_remote` (非同期。開いたタブは分からない)。
     /// ローカルなら開いたタブの番号を返す。
-    #[cfg_attr(not(test), allow(dead_code))] // 開くダイアログ (S13) が使う
     pub fn open_location(&mut self, p: &DocPath) -> Option<u64> {
         match p {
             DocPath::Local(p) => self.open_path(p),
@@ -243,17 +246,34 @@ impl App {
         }
     }
 
-    /// 「開く」(C-x C-f)。
+    /// 「開く」(C-x C-f)。ファイルのダイアログは、最後の状態 (タブと場所) から始める。
     pub fn find_file(&mut self) {
         let link = self.link();
-        self.dialogs.clone().open_file(Box::new(move |p| {
-            if let Some(p) = p {
+        let req = FileReq {
+            last: self.remote_last.clone(),
+            ..FileReq::default()
+        };
+        self.dialogs.clone().open_file(
+            req,
+            Box::new(move |p, last| {
                 link.post(Box::new(move |a| {
-                    a.open_path(&p);
-                    a.refresh(true);
+                    a.file_dialog_closed(last);
+                    if let Some(p) = p {
+                        a.open_location(&p);
+                        a.refresh(true);
+                    }
                 }));
-            }
-        }));
+            }),
+        );
+    }
+
+    /// ファイルのダイアログが閉じた (決定も取り消しも)。最後の状態を覚え、セッションを保存する。
+    /// 本物のダイアログだけが `last` を渡す (元の版の `FileDialog._close`)。
+    pub(crate) fn file_dialog_closed(&mut self, last: Option<RemoteLast>) {
+        if let Some(l) = last {
+            self.remote_last = l.remembers().then_some(l);
+            self.save_session_now();
+        }
     }
 
     // ---- 外部の変更の検知・再読み込み ----
@@ -400,6 +420,12 @@ impl App {
 
     /// 名前を付けて保存 (ダイアログを出す)。
     pub(crate) fn write_file(&mut self, id: u64, done: Done) {
+        self.write_file_at(id, None, done)
+    }
+
+    /// 名前を付けて保存。`start_tab` はダイアログの初めのタブ (保存の失敗の「ローカルに名前を付けて保存」は
+    /// ローカル)。None なら、名前のあるタブはそのファイルのある側、無名のタブは最後の状態。
+    pub(crate) fn write_file_at(&mut self, id: u64, start_tab: Option<PlaceTab>, done: Done) {
         let Some(idx) = self.index_of(id) else {
             return done(self, false);
         };
@@ -408,25 +434,34 @@ impl App {
             self.set_echo(NOT_LOADED_MSG);
             return done(self, false);
         }
-        let (initial, dir) = match &ed.path {
+        let (initial, dir, tab) = match &ed.path {
             Some(DocPath::Local(p)) => (
                 p.file_name()
                     .map(|n| n.to_string_lossy().into_owned())
                     .unwrap_or_default(),
                 p.parent().map(Path::to_path_buf),
+                start_tab.or(Some(PlaceTab::Local)),
             ),
-            // リモートのタブの「名前を付けて保存」は S13
-            Some(p @ DocPath::Remote(_)) => (p.file_name(), None),
-            None => (suggest_name(&ed.title(), cfg!(windows)), None),
+            // リモートのタブは、リモートのタブでそのファイルの親から始める (S13b)。今は最後の状態
+            Some(p @ DocPath::Remote(_)) => (p.file_name(), None, start_tab),
+            None => (suggest_name(&ed.title(), cfg!(windows)), None, start_tab),
         };
         let link = self.link();
+        let req = FileReq {
+            name: initial,
+            start_tab: tab,
+            start_dir: dir,
+            last: self.remote_last.clone(),
+        };
         self.dialogs.clone().save_file(
-            &initial,
-            dir.as_deref(),
-            Box::new(move |p| {
-                link.post(Box::new(move |a| match p {
-                    Some(p) => a.write_tab(id, Some(DocPath::Local(p)), done),
-                    None => done(a, false),
+            req,
+            Box::new(move |p, last| {
+                link.post(Box::new(move |a| {
+                    a.file_dialog_closed(last);
+                    match p {
+                        Some(p) => a.write_tab(id, Some(p), done),
+                        None => done(a, false),
+                    }
                 }));
             }),
         );

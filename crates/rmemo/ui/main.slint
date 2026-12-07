@@ -4,6 +4,7 @@ import { EditorView } from "editorview.slint";
 import { TabBar } from "tabbar.slint";
 import { ModalDialog, SecretDialog } from "dialog.slint";
 import { FontDialog } from "fontdlg.slint";
+import { FileDialog } from "filedialog.slint";
 import { HelpWindow, AboutWindow, SystemProbe } from "subwindows.slint";
 
 export { RowData, TabItem, Pal, MenuRow, HelpWindow, AboutWindow, SystemProbe }
@@ -138,6 +139,42 @@ export component MainWindow inherits Window {
     callback secret-answered(bool);
     public function secret-focus() {
         secret-dlg.focus-input();
+    }
+
+    // ---- ファイルのダイアログ (Rust の SlintDialogs が使う。中身は filedialog.slint) ----
+    in property <bool> fd-visible;
+    in property <string> fd-title;
+    in property <string> fd-action;
+    in property <int> fd-tab;
+    in property <bool> fd-drive-visible;
+    in property <[string]> fd-drives;
+    in-out property <int> fd-drive-index: -1;
+    in-out property <string> fd-dir;
+    in property <[string]> fd-rows;
+    in property <int> fd-sel: -1;
+    in-out property <string> fd-name;
+    in property <bool> fd-type-visible;
+    in property <[string]> fd-types;
+    in-out property <int> fd-type-index: 0;
+    in property <string> fd-status;
+    in property <string> fd-remote-note;
+    callback fd-tab-clicked(int);
+    callback fd-cycle-tab(bool);
+    callback fd-drive-selected(string);
+    callback fd-go();
+    callback fd-row-clicked(int);
+    callback fd-row-activated(int);
+    callback fd-name-edited();
+    callback fd-dir-edited();
+    callback fd-type-selected(string);
+    callback fd-accept();
+    callback fd-cancel();
+    callback fd-move(int);
+    public function fd-focus() {
+        file-dlg.focus-name();
+    }
+    public function fd-reveal() {
+        file-dlg.reveal();
     }
 
     // ---- 外観 ----
@@ -307,6 +344,26 @@ export component MainWindow inherits Window {
                 }
                 return reject;
             }
+            // ファイルのダイアログ: ESC、C-g、Return、上下、Ctrl+Tab だけ受けて、あとは入力欄に任せる
+            if (root.fd-visible) {
+                if (event.text == Key.Escape || (event.modifiers.control && event.text == "g")) {
+                    root.fd-cancel();
+                    return accept;
+                } else if (event.modifiers.control && (event.text == Key.Tab || event.text == Key.Backtab)) {
+                    root.fd-cycle-tab(event.modifiers.shift || event.text == Key.Backtab);
+                    return accept;
+                } else if (event.text == Key.Return) {
+                    file-dlg.handle-return();
+                    return accept;
+                } else if (event.text == Key.UpArrow) {
+                    root.fd-move(-1);
+                    return accept;
+                } else if (event.text == Key.DownArrow) {
+                    root.fd-move(1);
+                    return accept;
+                }
+                return reject;
+            }
             // フォントのダイアログ: ESC、Return、上下だけ受けて、あとは絞り込みの入力欄に任せる
             if (root.font-dlg-visible) {
                 if (event.text == Key.Escape || (event.modifiers.control && event.text == "g")) {
@@ -468,6 +525,57 @@ export component MainWindow inherits Window {
                 }
                 cancel => {
                     root.font-cancel();
+                }
+            }
+
+            file-dlg := FileDialog {
+                visible: root.fd-visible;
+                width: parent.width;
+                height: parent.height;
+                title: root.fd-title;
+                action: root.fd-action;
+                tab: root.fd-tab;
+                drive-visible: root.fd-drive-visible;
+                drives: root.fd-drives;
+                drive-index <=> root.fd-drive-index;
+                dir <=> root.fd-dir;
+                rows: root.fd-rows;
+                selected: root.fd-sel;
+                name <=> root.fd-name;
+                type-visible: root.fd-type-visible;
+                types: root.fd-types;
+                type-index <=> root.fd-type-index;
+                status: root.fd-status;
+                remote-note: root.fd-remote-note;
+                tab-clicked(i) => {
+                    root.fd-tab-clicked(i);
+                }
+                drive-selected(v) => {
+                    root.fd-drive-selected(v);
+                }
+                go => {
+                    root.fd-go();
+                }
+                row-clicked(i) => {
+                    root.fd-row-clicked(i);
+                }
+                row-activated(i) => {
+                    root.fd-row-activated(i);
+                }
+                name-edited => {
+                    root.fd-name-edited();
+                }
+                dir-edited => {
+                    root.fd-dir-edited();
+                }
+                type-selected(v) => {
+                    root.fd-type-selected(v);
+                }
+                accept => {
+                    root.fd-accept();
+                }
+                cancel => {
+                    root.fd-cancel();
                 }
             }
 

@@ -4,6 +4,7 @@ mod app;
 mod clipboard;
 mod dialogs;
 mod errlog;
+mod filedialog;
 mod fileops;
 mod fontdlg;
 mod help;
@@ -23,6 +24,8 @@ mod winos;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_filedialog;
 #[cfg(test)]
 mod tests_files;
 #[cfg(test)]

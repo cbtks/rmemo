@@ -214,6 +214,10 @@ fn open_save_roundtrip_crlf_bom() {
     assert_eq!(*f.dialogs.save_names.borrow(), ["a.txt"]);
     // 名前のあるタブの「名前を付けて保存」は、そのファイルのある場所から始める
     assert_eq!(f.dialogs.save_dirs.borrow()[0].as_deref(), Some(d.path()));
+    assert_eq!(
+        *f.dialogs.save_tabs.borrow(),
+        vec![Some(memo_core::storage::PlaceTab::Local)]
+    );
     assert_eq!(fs::read(&q).unwrap(), b"\xef\xbb\xbfhello\r\nthere\r\n");
     assert_eq!(f.cur_path().as_deref(), Some(q.as_path()));
 }
