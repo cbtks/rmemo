@@ -966,6 +966,8 @@ mod tests {
         let hex: String = digest.iter().take(4).map(|b| format!("{b:02x}")).collect();
         assert_eq!(name, format!("a-{hex}.html"));
         assert_eq!(render_source(t, &d("/ssh:h:/x/a.md")), t.join("a.md"));
+        // Windows ではドライブ名が付く (絶対化)
+        #[cfg(unix)]
         assert_eq!(render_source(t, &d("/x/a.md")), Path::new("/x/a.md"));
     }
 

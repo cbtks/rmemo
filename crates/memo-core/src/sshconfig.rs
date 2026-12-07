@@ -14,7 +14,8 @@
 //! - `CanonicalizeHostname` は対応しない。
 //! - トークンの展開: HostName は `%h`。IdentityFile は `~ %d %h %u %r`。ProxyJump は `%h %p %r`。
 //!   `%C %l %L %n` は展開しない (元の paramiko は展開するが、使われる見込みがない)。
-//!   `~` は paramiko と同じく、文字列中のすべての `~` をホームに置き換える。
+//!   `~` は先頭 (直後が `/`、`\`、終わり) だけをホームにする。paramiko は文字列中のすべての `~` を置き換えるが、
+//!   Windows の短いパス名 (`C:\Users\RUNNER~1\...`) が壊れるので変えた。置換した結果は再展開しない。
 //!   HostName は他のキーより先に展開する (paramiko はキーの現れる順)。
 //! - Host パターンの大文字小文字は、Windows のときだけ区別しない (`fnmatch` が OS 依存のため)。
 //! - 読めないときの `{e}` は、Python の例外の文言ではなく Rust の `io::Error` の文言になる。
@@ -486,10 +487,9 @@ fn expand_tokens(opts: &mut HostSettings, alias: &str, env: &Env, local_user: &s
             ("%h", hostname.as_str()),
             ("%u", local_user),
             ("%r", remote_user.as_str()),
-            ("~", home.as_str()),
         ];
         for x in ids.iter_mut() {
-            *x = sub(x, &t);
+            *x = expand_identity(x, &t, &home);
         }
     }
     if let Some(Some(pj)) = opts.values.get_mut("proxyjump") {
@@ -500,6 +500,33 @@ fn expand_tokens(opts: &mut HostSettings, alias: &str, env: &Env, local_user: &s
         ];
         *pj = sub(pj, &t);
     }
+}
+
+/// IdentityFile のトークンを 1 回の走査で展開する。置換した結果の中は、もう一度は展開しない
+/// (Windows の短い名前 `C:\Users\RUNNER~1\...` のように、home の中に `~` や `%` があっても壊れない)。
+/// `~` は先頭で、直後が `/`、`\`、または文字列の終わりのときだけホームにする。
+fn expand_identity(s: &str, tokens: &[(&str, &str)], home: &str) -> String {
+    let mut out = String::new();
+    let mut rest = s;
+    if let Some(after) = rest.strip_prefix('~')
+        && (after.is_empty() || after.starts_with(['/', '\\']))
+    {
+        out.push_str(home);
+        rest = after;
+    }
+    'outer: while !rest.is_empty() {
+        for (k, v) in tokens {
+            if let Some(after) = rest.strip_prefix(k) {
+                out.push_str(v);
+                rest = after;
+                continue 'outer;
+            }
+        }
+        let c = rest.chars().next().unwrap_or_default();
+        out.push(c);
+        rest = &rest[c.len_utf8()..];
+    }
+    out
 }
 
 // ---- fnmatch ----
@@ -859,6 +886,25 @@ mod tests {
             ["/home/me/.ssh/web.example.com_u_localuser", "/home/me/x"]
         );
         assert_eq!(s.get("proxyjump"), Some("j@web.example.com:2200,u@b"));
+    }
+
+    #[test]
+    fn identity_tilde_only_leading_and_no_reexpansion() {
+        let c = cfg(
+            "Host a\n IdentityFile C:\\Users\\RUNNER~1\\k\n IdentityFile ~\n IdentityFile ~/a~b\n IdentityFile ~x/k\n",
+        );
+        let s = c.lookup("a", &env());
+        assert_eq!(
+            s.identity_files(),
+            ["C:\\Users\\RUNNER~1\\k", "/home/me", "/home/me/a~b", "~x/k"]
+        );
+        let mut e = env();
+        e.home = PathBuf::from("/h/R~1/%h");
+        let c = cfg("Host a\n IdentityFile %d/k\n IdentityFile ~/k\n");
+        assert_eq!(
+            c.lookup("a", &e).identity_files(),
+            ["/h/R~1/%h/k", "/h/R~1/%h/k"]
+        );
     }
 
     #[test]

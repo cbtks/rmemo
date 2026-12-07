@@ -610,6 +610,8 @@ mod tests {
             };
             assert!(path.is_absolute() || cfg!(windows), "{t}");
         }
+        // Windows ではドライブ名が付く (絶対化)
+        #[cfg(unix)]
         assert_eq!(p("/home/u/a.txt").to_string(), "/home/u/a.txt");
     }
 

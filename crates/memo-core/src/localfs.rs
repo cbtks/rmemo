@@ -603,10 +603,11 @@ mod tests {
         assert_eq!(describe_error(&nf, "/p"), "見つかりません: /p");
         let pd = io::Error::from(io::ErrorKind::PermissionDenied);
         assert_eq!(describe_error(&pd, "/p"), "アクセスできません: /p");
-        let other = io::Error::from_raw_os_error(5); // EIO
-        let msg = describe_error(&other, "/p");
-        assert!(msg.starts_with("開けません: /p: "), "{msg}");
-        assert!(!msg.contains("os error"), "{msg}");
+        let other = io::Error::other("boom");
+        assert_eq!(describe_error(&other, "/p"), "開けません: /p: boom");
+        // 生の OS のエラー番号 (5 は Windows では PermissionDenied) は、文言に os error を含めない
+        let raw = io::Error::from_raw_os_error(1);
+        assert!(!describe_error(&raw, "/p").contains("os error"));
     }
 
     #[test]
