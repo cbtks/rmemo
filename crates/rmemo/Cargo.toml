@@ -1,0 +1,42 @@
+[package]
+name = "rmemo"
+description = "Windows メモ帳風のマルチタブ テキストエディタ"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "rmemo"
+path = "src/main.rs"
+
+[dependencies]
+memo-core = { path = "../memo-core" }
+slint = { version = "=1.19.1", features = ["unstable-winit-030"] }
+
+arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"] }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+rfd = "0.18"
+fontique = "0.12"
+tempfile = "3"
+
+# Wayland の CSD タイトルを fontconfig 経由 (glyph fallback あり) で描くため。
+# slint が使う winit と feature 統合され、ab_glyph より crossfont が優先される
+[target.'cfg(target_os = "linux")'.dependencies]
+winit = { version = "0.30", default-features = false, features = ["wayland-csd-adwaita-crossfont"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_System_LibraryLoader",
+    "Win32_UI_HiDpi",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[dev-dependencies]
+i-slint-backend-testing = "=1.19.1"
+
+[build-dependencies]
+slint-build = "=1.19.1"

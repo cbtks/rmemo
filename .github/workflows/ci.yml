@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      # このリポジトリは SHA-256 のオブジェクト形式なので、actions/checkout
+      # (SHA-1 のリポジトリを作ってから取得する) は使えない。手で取得する。
+      - name: Checkout (SHA-256 repository)
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "https://x-access-token:${TOKEN}@github.com/${{ github.repository }}.git"
+          git fetch --depth=1 --no-tags origin "${{ github.sha }}"
+          git checkout --detach FETCH_HEAD
+          git remote set-url origin "https://github.com/${{ github.repository }}.git"
+      - name: Install system packages (Ubuntu)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libfontconfig1-dev libfreetype-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libxcb1-dev libgl1-mesa-dev libegl1-mesa-dev desktop-file-utils
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
+      - run: cargo build --release
+      - name: Install and uninstall into a temporary prefix (Ubuntu)
+        if: runner.os == 'Linux'
+        run: |
+          desktop-file-validate data/io.github.cbtks.Rmemo.desktop
+          make install PREFIX="$RUNNER_TEMP/rmemo-prefix"
+          test -x "$RUNNER_TEMP/rmemo-prefix/bin/rmemo"
+          test -f "$RUNNER_TEMP/rmemo-prefix/share/applications/io.github.cbtks.Rmemo.desktop"
+          make uninstall PREFIX="$RUNNER_TEMP/rmemo-prefix"
+          test ! -e "$RUNNER_TEMP/rmemo-prefix/bin/rmemo"
+          test ! -e "$RUNNER_TEMP/rmemo-prefix/share/applications/io.github.cbtks.Rmemo.desktop"

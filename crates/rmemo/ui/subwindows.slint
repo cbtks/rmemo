@@ -1,0 +1,190 @@
+import { Palette, AboutSlint, ScrollView } from "std-widgets.slint";
+import { Pal } from "globals.slint";
+
+// ヘルプ (キー操作一覧) の窓。モードレスで、MainWindow とは別。ESC で閉じる。
+export component HelpWindow inherits Window {
+    title: "キー操作一覧";
+    // 大きさは固定しない。最初は 520x600 (論理 px)
+    preferred-width: 520px;
+    preferred-height: 600px;
+    background: Pal.bg;
+
+    in property <string> body;
+    // 縦のスクロール位置 (0 以下)。テスト用
+    out property <length> scroll-y: sv.content-y;
+    // 外観がダークか (AboutSlint の絵と合わせる)
+    in property <bool> dark;
+    callback close-window();
+
+    changed dark => {
+        Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light;
+    }
+
+    // 1 行の高さ (キーでのスクロール量)。ページは窓の高さから 1 行分を引いた量
+    property <length> line-h: 18px;
+    property <length> page-h: max(root.line-h, sv.visible-height - root.line-h);
+
+    function scroll-by(dy: length) {
+        sv.content-y = clamp(sv.content-y - dy, min(0px, sv.visible-height - sv.content-height), 0px);
+    }
+
+    FocusScope {
+        init => {
+            self.focus();
+        }
+        key-pressed(e) => {
+            if (e.text == Key.Escape) {
+                root.close-window();
+                return accept;
+            }
+            if (e.text == Key.DownArrow || (e.modifiers.control && e.text == "n")) {
+                root.scroll-by(root.line-h);
+                return accept;
+            }
+            if (e.text == Key.UpArrow || (e.modifiers.control && e.text == "p")) {
+                root.scroll-by(-root.line-h);
+                return accept;
+            }
+            if (e.text == Key.PageDown || e.text == " " || (e.modifiers.control && e.text == "v")) {
+                root.scroll-by(root.page-h);
+                return accept;
+            }
+            if (e.text == Key.PageUp || (e.modifiers.alt && e.text == "v")) {
+                root.scroll-by(-root.page-h);
+                return accept;
+            }
+            if (e.text == Key.Home) {
+                root.scroll-by(-1000000px);
+                return accept;
+            }
+            if (e.text == Key.End) {
+                root.scroll-by(1000000px);
+                return accept;
+            }
+            return reject;
+        }
+
+        sv := ScrollView {
+            content-width: max(self.visible-width, body-text.preferred-width + 24px);
+            content-height: body-text.preferred-height + 24px;
+
+            body-text := Text {
+                x: 12px;
+                y: 12px;
+                text: root.body;
+                font-family: "monospace";
+                color: Pal.fg;
+                wrap: no-wrap;
+            }
+        }
+    }
+}
+
+// About。Slint の Royalty-free ライセンスの条件で `AboutSlint` を出す。
+export component AboutWindow inherits Window {
+    title: "rmemo について";
+    preferred-width: 360px;
+    preferred-height: 400px;
+    background: Pal.bg;
+
+    in property <string> version;
+    in property <bool> dark;
+    callback close-window();
+
+    changed dark => {
+        Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light;
+    }
+
+    FocusScope {
+        init => {
+            self.focus();
+        }
+        key-pressed(e) => {
+            if (e.text == Key.Escape || e.text == Key.Return) {
+                root.close-window();
+                return accept;
+            }
+            return reject;
+        }
+
+        VerticalLayout {
+            padding: 16px;
+            spacing: 6px;
+            alignment: start;
+
+            Text {
+                text: "rmemo";
+                font-size: 24px;
+                font-weight: 700;
+                color: Pal.fg;
+                horizontal-alignment: center;
+            }
+
+            Text {
+                text: "バージョン " + root.version;
+                color: Pal.fg;
+                horizontal-alignment: center;
+            }
+
+            Text {
+                text: "MIT License";
+                color: Pal.fg;
+                horizontal-alignment: center;
+            }
+
+            Text {
+                text: "このアプリは Slint (Royalty-free License) で作られています。";
+                color: Pal.fg;
+                wrap: word-wrap;
+                horizontal-alignment: center;
+            }
+
+            // AboutSlint は既定で余白いっぱいに広がる (preferred-*: 100%) ので大きさを抑える。
+            // 中の画像は縦横比を保って収まる (ロゴ約 144px 幅 + 版数の行)
+            HorizontalLayout {
+                alignment: center;
+                AboutSlint {
+                    preferred-width: 200px;
+                    max-width: 200px;
+                    preferred-height: 110px;
+                    max-height: 110px;
+                }
+            }
+
+            HorizontalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 96px;
+                    height: 28px;
+                    background: Pal.tab-bg;
+                    border-width: 1px;
+                    border-color: Pal.border;
+                    border-radius: 3px;
+
+                    Text {
+                        text: "閉じる";
+                        color: Pal.fg;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    TouchArea {
+                        clicked => {
+                            root.close-window();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// システムの外観を読むだけの、表に出さない窓。MainWindow の `Palette.color-scheme` は外観の選択で
+// 上書きするので、システムの値はこちらの窓 (上書きしない) から読む。
+export component SystemProbe inherits Window {
+    out property <bool> dark: Palette.color-scheme == ColorScheme.dark;
+    callback dark-changed();
+    changed dark => {
+        root.dark-changed();
+    }
+}

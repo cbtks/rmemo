@@ -1,0 +1,246 @@
+import { TabItem, Pal } from "globals.slint";
+
+// 帯の右端のボタン。見かけは × と同じ 18x18px (帯の高さ 30px の中央)。押せる範囲は幅 22px。
+component IconButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    // ホバーしたときに出す説明 (空なら出さない)
+    in property <string> tip;
+    callback clicked();
+    width: 22px;
+
+    Rectangle {
+        width: 18px;
+        height: 18px;
+        border-radius: 3px;
+        background: ta.has-hover && root.enabled ? Pal.close-hot-bg : transparent;
+
+        Text {
+            text: root.text;
+            font-size: 11px;
+            color: root.enabled ? Pal.tab-fg : Pal.close-fg;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
+    ta := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    if root.tip != "": Tooltip {
+        Rectangle {
+            background: Pal.entry-bg;
+            border-width: 1px;
+            border-color: Pal.border;
+
+            Text {
+                x: 4px;
+                y: 2px;
+                text: root.tip;
+                color: Pal.fg;
+            }
+
+            width: tip-measure.preferred-width + 8px;
+            height: tip-measure.preferred-height + 4px;
+
+            tip-measure := Text {
+                visible: false;
+                text: root.tip;
+            }
+        }
+    }
+}
+
+// タブの帯。見せるタブ (tabs) の幅は Rust が決める。収まらないときは ◀ ▶ ▼ を出す。
+export component TabBar inherits Rectangle {
+    // 帯に見せるタブ
+    in property <[TabItem]> tabs;
+    // ▼ の一覧に出す、全部のタブ
+    in property <[TabItem]> all-tabs;
+    in property <bool> overflow;
+    in property <bool> can-left;
+    in property <bool> can-right;
+    // [+] の説明 (「新しいタブ (C-t)」)
+    in property <string> new-tab-tip;
+    out property <length> bar-w: root.width;
+    // 見出しの幅の測定用 (UI のフォント)。Rust が measure-text を設定して m-w を読む。
+    in property <string> measure-text;
+    out property <length> m-w: measurer.preferred-width;
+    callback select(int);
+    callback close(int);
+    callback new-tab();
+    callback scroll-left();
+    callback scroll-right();
+    callback wheel(length);
+    callback resized();
+
+    height: 30px;
+    background: Pal.tab-bg;
+
+    changed width => {
+        root.resized();
+    }
+
+    measurer := Text {
+        visible: false;
+        text: root.measure-text;
+        wrap: no-wrap;
+    }
+
+    HorizontalLayout {
+        spacing: 0px;
+
+        strip := Rectangle {
+            horizontal-stretch: 1;
+            clip: true;
+
+            // ホイールでタブを送る (タブの上でも効くように、タブより後ろに置く)
+            TouchArea {
+                scroll-event(e) => {
+                    root.wheel(e.delta-y != 0px ? e.delta-y : e.delta-x);
+                    accept
+                }
+            }
+
+            HorizontalLayout {
+                alignment: start;
+                spacing: 0px;
+                for tab in root.tabs: Rectangle {
+                    width: tab.width;
+                    background: tab.selected ? Pal.tab-sel-bg : Pal.tab-bg;
+
+                    // 選んでいるタブの上端の線
+                    Rectangle {
+                        y: 0px;
+                        height: 2px;
+                        background: tab.selected ? Pal.fg : transparent;
+                    }
+
+                    Rectangle {
+                        x: parent.width - 1px;
+                        width: 1px;
+                        background: Pal.border;
+                    }
+
+                    TouchArea {
+                        pointer-event(e) => {
+                            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                                root.select(tab.index);
+                            } else if (e.kind == PointerEventKind.down && e.button == PointerEventButton.middle) {
+                                root.close(tab.index);
+                            }
+                        }
+                    }
+
+                    Text {
+                        x: 10px;
+                        width: parent.width - 10px - 26px;
+                        text: tab.label;
+                        color: Pal.tab-fg;
+                        overflow: elide;
+                        wrap: no-wrap;
+                        vertical-alignment: center;
+                    }
+
+                    Rectangle {
+                        x: parent.width - 24px;
+                        y: (parent.height - 18px) / 2;
+                        width: 18px;
+                        height: 18px;
+                        border-radius: 3px;
+                        background: close-ta.has-hover ? Pal.close-hot-bg : transparent;
+
+                        Text {
+                            text: "×";
+                            color: close-ta.has-hover ? Pal.close-hot-fg : Pal.close-fg;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+
+                        close-ta := TouchArea {
+                            clicked => {
+                                root.close(tab.index);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if root.overflow: HorizontalLayout {
+            IconButton {
+                text: "◀";
+                enabled: root.can-left;
+                clicked => {
+                    root.scroll-left();
+                }
+            }
+
+            IconButton {
+                text: "▶";
+                enabled: root.can-right;
+                clicked => {
+                    root.scroll-right();
+                }
+            }
+
+            IconButton {
+                text: "▼";
+                clicked => {
+                    list.show();
+                }
+            }
+        }
+
+        IconButton {
+            text: "+";
+            tip: root.new-tab-tip;
+            clicked => {
+                root.new-tab();
+            }
+        }
+    }
+
+    // ▼ で出す、全部のタブの一覧
+    list := PopupWindow {
+        x: max(0px, root.width - 260px);
+        y: root.height;
+        width: min(260px, root.width);
+        close-policy: close-on-click-outside;
+
+        Rectangle {
+            background: Pal.entry-bg;
+            border-width: 1px;
+            border-color: Pal.border;
+
+            VerticalLayout {
+                padding: 1px;
+                for tab in root.all-tabs: Rectangle {
+                    height: 26px;
+                    background: item-ta.has-hover ? Pal.close-hot-bg : (tab.selected ? Pal.tab-bg : transparent);
+
+                    Text {
+                        x: 8px;
+                        width: parent.width - 16px;
+                        text: tab.label;
+                        color: Pal.fg;
+                        overflow: elide;
+                        wrap: no-wrap;
+                        vertical-alignment: center;
+                    }
+
+                    item-ta := TouchArea {
+                        clicked => {
+                            root.select(tab.index);
+                            list.close();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

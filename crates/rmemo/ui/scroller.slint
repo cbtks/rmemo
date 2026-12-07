@@ -1,0 +1,50 @@
+import { Pal } from "globals.slint";
+
+// 自前のスクロールバー。pos はつまみの位置 (0..1)、size はつまみの長さの割合。
+export component Scroller inherits Rectangle {
+    in property <bool> vertical: true;
+    in property <float> pos;
+    in property <float> size: 1;
+    // つまみを動かした (新しい pos)
+    callback moved(float);
+    // 溝を押した (-1: 前へ、1: 後ろへ)
+    callback page(int);
+
+    property <length> track: root.vertical ? root.height : root.width;
+    property <length> thumb-len: max(20px, root.size * root.track);
+    property <length> thumb-pos: clamp(root.pos, 0, 1) * max(0px, root.track - root.thumb-len);
+    property <length> grab;
+
+    background: Pal.trough;
+    visible: root.size < 1;
+
+    thumb := Rectangle {
+        x: root.vertical ? 2px : root.thumb-pos;
+        y: root.vertical ? root.thumb-pos : 2px;
+        width: root.vertical ? parent.width - 4px : root.thumb-len;
+        height: root.vertical ? root.thumb-len : parent.height - 4px;
+        border-radius: 3px;
+        background: ta.pressed ? Pal.scroll-active : Pal.scroll;
+    }
+
+    ta := TouchArea {
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                let m = root.vertical ? self.mouse-y : self.mouse-x;
+                if (m >= root.thumb-pos && m <= root.thumb-pos + root.thumb-len) {
+                    root.grab = m - root.thumb-pos;
+                } else {
+                    root.grab = -1px;
+                    root.page(m < root.thumb-pos ? -1 : 1);
+                }
+            }
+        }
+        moved => {
+            if (self.pressed && root.grab >= 0px) {
+                let m = root.vertical ? self.mouse-y : self.mouse-x;
+                let range = max(1px, root.track - root.thumb-len);
+                root.moved(clamp((m - root.grab) / range, 0, 1));
+            }
+        }
+    }
+}

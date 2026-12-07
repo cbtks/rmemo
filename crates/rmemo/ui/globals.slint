@@ -1,0 +1,60 @@
+// 画面の部品が共有する型と配色。配色は Rust 側が memo-core の theme (LIGHT / DARK) から設定する。
+
+// 編集領域の表示行 1 つ。x と幅は、表示行の文字の左端から数えた長さ。
+export struct RowData {
+    text: string,
+    lineno: string,
+    current: bool,
+    // text の先頭の位置 (長い行で画面の外の文字を省いたとき)
+    text-x: length,
+    sel-x: length,
+    sel-w: length,
+    hit-x: length,
+    hit-w: length,
+    // 変換中の文字全体
+    pre-x: length,
+    pre-w: length,
+    // 変換中の文字のうち、今の文節 (環境によっては届かない)
+    cl-x: length,
+    cl-w: length,
+}
+
+export struct TabItem {
+    label: string,
+    width: length,
+    selected: bool,
+    index: int,
+}
+
+export global Pal {
+    in property <color> bg: #ffffff;
+    in property <color> fg: #1e1e1e;
+    in property <color> sel-bg: #b5d5ff;
+    in property <color> cursor: #000000;
+    in property <color> ln-bg: #f0f0f0;
+    in property <color> ln-fg: #888888;
+    in property <color> ln-cur-bg: #e0e0e0;
+    in property <color> ln-cur-fg: #000000;
+    in property <color> bar-bg: #f0f0f0;
+    in property <color> bar-fg: #1e1e1e;
+    in property <color> tab-bg: #e4e4e4;
+    in property <color> tab-sel-bg: #ffffff;
+    in property <color> tab-fg: #1e1e1e;
+    in property <color> trough: #f0f0f0;
+    in property <color> scroll: #c2c2c2;
+    in property <color> scroll-active: #a0a0a0;
+    in property <color> border: #c8c8c8;
+    in property <color> entry-bg: #ffffff;
+    in property <color> close-fg: #8a8a8a;
+    in property <color> close-hot-fg: #1e1e1e;
+    in property <color> close-hot-bg: #d0d0d0;
+    in property <color> hit-bg: #ffe58f;
+    in property <color> pre-bg: #e8f0ff;
+    in property <color> clause-bg: #b5d5ff;
+}
+
+// メニューの 1 行 (Rust が作る)。
+export struct MenuRow {
+    title: string,
+    id: string,
+}

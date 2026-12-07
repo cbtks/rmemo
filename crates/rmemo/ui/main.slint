@@ -1,0 +1,428 @@
+import { Palette } from "std-widgets.slint";
+import { RowData, TabItem, Pal, MenuRow } from "globals.slint";
+import { EditorView } from "editorview.slint";
+import { TabBar } from "tabbar.slint";
+import { ModalDialog } from "dialog.slint";
+import { FontDialog } from "fontdlg.slint";
+import { HelpWindow, AboutWindow, SystemProbe } from "subwindows.slint";
+
+export { RowData, TabItem, Pal, MenuRow, HelpWindow, AboutWindow, SystemProbe }
+
+// 上から、メニューバー、タブの帯、編集領域、ミニバッファ、ステータスバー。
+export component MainWindow inherits Window {
+    in property <string> window-title: "rmemo";
+    title: root.window-title;
+    // 固定サイズは使わず、レイアウトから決まる大きさに任せる (推奨は 800x600)。
+    preferred-width: 800px;
+    preferred-height: 600px;
+
+    // ---- 編集領域 ----
+    in property <[RowData]> rows <=> view.rows;
+    in property <string> font-name <=> view.font-name;
+    in property <length> font-px <=> view.font-px;
+    in property <length> lh <=> view.lh;
+    in property <length> gutter-w <=> view.gutter-w;
+    in property <length> pad <=> view.pad;
+    in property <length> hscroll <=> view.hscroll;
+    in property <length> caret-x <=> view.caret-x;
+    in property <length> caret-y <=> view.caret-y;
+    in property <length> ti-x <=> view.ti-x;
+    in property <length> ti-y <=> view.ti-y;
+    in property <bool> caret-visible <=> view.caret-visible;
+    in property <length> bar-w <=> view.bar-w;
+    in property <float> vpos <=> view.vpos;
+    in property <float> vsize <=> view.vsize;
+    in property <float> hpos <=> view.hpos;
+    in property <float> hsize <=> view.hsize;
+    in property <string> measure-text <=> view.measure-text;
+    out property <length> m-w <=> view.m-w;
+    out property <length> m-h <=> view.m-h;
+    out property <length> view-w <=> view.view-w;
+    out property <length> view-h <=> view.view-h;
+    callback key <=> view.key;
+    callback typed <=> view.typed;
+    callback left-pressed <=> view.left-pressed;
+    callback dragged <=> view.dragged;
+    callback left-released <=> view.left-released;
+    callback right-pressed <=> view.right-pressed;
+    callback wheel <=> view.wheel;
+    callback vscroll-to <=> view.vscroll-to;
+    callback hscroll-to <=> view.hscroll-to;
+    callback vpage <=> view.vpage;
+    callback hpage <=> view.hpage;
+    callback viewport-changed <=> view.viewport-changed;
+
+    // ---- タブの帯 ----
+    in property <[TabItem]> tabs <=> tab-bar.tabs;
+    in property <[TabItem]> all-tabs <=> tab-bar.all-tabs;
+    in property <bool> tabs-overflow <=> tab-bar.overflow;
+    in property <bool> tabs-can-left <=> tab-bar.can-left;
+    in property <bool> tabs-can-right <=> tab-bar.can-right;
+    in property <string> new-tab-tip <=> tab-bar.new-tab-tip;
+    out property <length> tab-bar-w <=> tab-bar.bar-w;
+    in property <string> tab-measure-text <=> tab-bar.measure-text;
+    out property <length> tab-m-w <=> tab-bar.m-w;
+    callback tab-select <=> tab-bar.select;
+    callback tab-close <=> tab-bar.close;
+    callback tab-new <=> tab-bar.new-tab;
+    callback tab-scroll-left <=> tab-bar.scroll-left;
+    callback tab-scroll-right <=> tab-bar.scroll-right;
+    callback tab-wheel <=> tab-bar.wheel;
+    callback tab-resized <=> tab-bar.resized;
+
+    // ---- ミニバッファ (検索と置換が使う。既定では隠す) ----
+    in property <bool> mb-visible;
+    in property <string> mb-label;
+    in-out property <string> mb-text;
+    // 置換の確認中は入力欄を編集できなくする
+    in property <bool> mb-read-only;
+    // 入力欄のカーソルと選択の反対側 (UTF-8 のバイト位置)
+    out property <int> mb-cursor: mb-input.cursor-position-byte-offset;
+    out property <int> mb-anchor: mb-input.anchor-position-byte-offset;
+    // 入力欄が編集されたとき (IME の確定を含む)
+    callback mb-edited();
+    // 入力欄にフォーカスを移す
+    public function mb-focus() {
+        mb-input.focus();
+    }
+    // 入力欄のカーソルを pos (UTF-8 のバイト位置) に置く
+    public function mb-select(anchor: int, cursor: int) {
+        mb-input.set-selection-offsets(anchor, cursor);
+    }
+
+    public function mb-set-cursor(pos: int) {
+        mb-input.set-selection-offsets(pos, pos);
+    }
+
+    // ---- ステータスバー ----
+    in property <string> echo;
+    in property <string> pos-text;
+    in property <string> newline-text;
+    in property <string> encoding-text;
+
+    // ---- 確認とエラーのダイアログ (Rust の SlintDialogs が使う) ----
+    in property <bool> dlg-visible;
+    in property <string> dlg-message;
+    in property <string> dlg-detail;
+    in property <[string]> dlg-buttons;
+    // 選択中のボタン (最初は 0)
+    in-out property <int> dlg-sel;
+    // 取り消しにあたるボタン (ESC、C-g)
+    in property <int> dlg-cancel;
+    callback dlg-answered(int);
+
+    function dlg-key(text: string, ctrl: bool, shift: bool) {
+        if (text == Key.Escape || (ctrl && text == "g")) {
+            root.dlg-answered(root.dlg-cancel);
+        } else if (text == Key.Return || text == " ") {
+            root.dlg-answered(root.dlg-sel);
+        } else if (text == Key.RightArrow || (text == Key.Tab && !shift)) {
+            root.dlg-sel = Math.mod(root.dlg-sel + 1, root.dlg-buttons.length);
+        } else if (text == Key.LeftArrow || text == Key.Backtab || (text == Key.Tab && shift)) {
+            root.dlg-sel = Math.mod(root.dlg-sel + root.dlg-buttons.length - 1, root.dlg-buttons.length);
+        }
+    }
+
+    // ---- 外観 ----
+    // システムの外観がダークか (Rust が `SystemProbe` から読んで入れる)。
+    in property <bool> system-dark: false;
+    // 外観の選択 (0: システムに合わせる、1: ライト、2: ダーク)。メニューバーなどの
+    // Slint の部品の色は Palette.color-scheme で決まるので、ここで合わせる。
+    in property <int> appearance: 0;
+    function apply-scheme() {
+        Palette.color-scheme = root.appearance == 1 ? ColorScheme.light : (root.appearance == 2 ? ColorScheme.dark : (root.system-dark ? ColorScheme.dark : ColorScheme.light));
+    }
+    changed appearance => {
+        root.apply-scheme();
+    }
+    changed system-dark => {
+        root.apply-scheme();
+    }
+    init => {
+        root.apply-scheme();
+    }
+
+    // メニューなどの、キー以外の操作で実行するコマンド (キーマップのコマンド名)
+    callback command(string);
+
+    // ---- メニュー ----
+    // 項目の一覧は Rust が作る (キーアサインを切り替えるとキーの併記が変わる)。
+    // メニューごとの項目。入れ子の Menu の中や、並びの途中に入る項目は別の一覧にしてある
+    // (表示は view → 外観の子 → preview → HTML タグの子 → lineno の順)。
+    in property <[MenuRow]> menu-file;
+    in property <[MenuRow]> menu-edit;
+    in property <[MenuRow]> menu-scheme;
+    in property <[MenuRow]> menu-view;
+    in property <[MenuRow]> menu-appearance;
+    in property <[MenuRow]> menu-preview;
+    in property <[MenuRow]> menu-html;
+    in property <[MenuRow]> menu-lineno;
+    in property <[MenuRow]> menu-help;
+    // 項目を選んだとき (id は Rust 側の MenuRow.id)
+    callback menu-activated(string);
+
+    // ---- フォントのダイアログ ----
+    in property <bool> font-dlg-visible;
+    in property <[string]> font-items;
+    in property <int> font-sel: -1;
+    in-out property <string> font-filter;
+    in property <string> font-sample;
+    callback font-pick(int);
+    callback font-filter-edited();
+    callback font-move(int);
+    callback font-ok();
+    callback font-cancel();
+    public function font-focus() {
+        font-dlg.focus-filter();
+    }
+    public function font-reveal() {
+        font-dlg.reveal();
+    }
+
+    public function focus-editor() {
+        view.focus-input();
+    }
+
+    MenuBar {
+        Menu {
+            title: "ファイル";
+            for r in root.menu-file: MenuItem {
+                title: r.title;
+                activated => {
+                    root.menu-activated(r.id);
+                }
+            }
+        }
+
+        Menu {
+            title: "編集";
+            for r in root.menu-edit: MenuItem {
+                title: r.title;
+                activated => {
+                    root.menu-activated(r.id);
+                }
+            }
+
+            Menu {
+                title: "キーアサイン";
+                for r in root.menu-scheme: MenuItem {
+                    title: r.title;
+                    activated => {
+                        root.menu-activated(r.id);
+                    }
+                }
+            }
+        }
+
+        Menu {
+            title: "表示";
+            for r in root.menu-view: MenuItem {
+                title: r.title;
+                activated => {
+                    root.menu-activated(r.id);
+                }
+            }
+
+            Menu {
+                title: "外観";
+                for r in root.menu-appearance: MenuItem {
+                    title: r.title;
+                    activated => {
+                        root.menu-activated(r.id);
+                    }
+                }
+            }
+
+            for r in root.menu-preview: MenuItem {
+                title: r.title;
+                activated => {
+                    root.menu-activated(r.id);
+                }
+            }
+
+            Menu {
+                title: "プレビューの HTML タグ";
+                for r in root.menu-html: MenuItem {
+                    title: r.title;
+                    activated => {
+                        root.menu-activated(r.id);
+                    }
+                }
+            }
+
+            for r in root.menu-lineno: MenuItem {
+                title: r.title;
+                activated => {
+                    root.menu-activated(r.id);
+                }
+            }
+        }
+
+        Menu {
+            title: "ヘルプ";
+            for r in root.menu-help: MenuItem {
+                title: r.title;
+                activated => {
+                    root.menu-activated(r.id);
+                }
+            }
+        }
+    }
+
+    FocusScope {
+        width: root.width;
+        height: root.height;
+
+        capture-key-pressed(event) => {
+            // ダイアログを出している間は、キーをすべてダイアログが受ける
+            if (root.dlg-visible) {
+                root.dlg-key(event.text, event.modifiers.control, event.modifiers.shift);
+                return accept;
+            }
+            // フォントのダイアログ: ESC、Return、上下だけ受けて、あとは絞り込みの入力欄に任せる
+            if (root.font-dlg-visible) {
+                if (event.text == Key.Escape || (event.modifiers.control && event.text == "g")) {
+                    root.font-cancel();
+                    return accept;
+                } else if (event.text == Key.Return) {
+                    root.font-ok();
+                    return accept;
+                } else if (event.text == Key.UpArrow) {
+                    root.font-move(-1);
+                    return accept;
+                } else if (event.text == Key.DownArrow) {
+                    root.font-move(1);
+                    return accept;
+                }
+                return reject;
+            }
+            if (root.key(event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift, event.modifiers.meta)) {
+                return accept;
+            }
+            return reject;
+        }
+
+        Rectangle {
+            width: parent.width;
+            height: parent.height;
+            background: Pal.bg;
+
+            VerticalLayout {
+                tab-bar := TabBar { }
+
+                view := EditorView {
+                    vertical-stretch: 1;
+                }
+
+                // 常に置き、visible と高さで出し入れする (中の入力欄を public function から操作するため)
+                Rectangle {
+                    visible: root.mb-visible;
+                    height: root.mb-visible ? 28px : 0px;
+                    background: Pal.bar-bg;
+
+                    HorizontalLayout {
+                        padding: 4px;
+                        spacing: 8px;
+                        Text {
+                            text: root.mb-label;
+                            color: Pal.bar-fg;
+                            vertical-alignment: center;
+                        }
+
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            background: Pal.entry-bg;
+                            border-width: 1px;
+                            border-color: Pal.border;
+
+                            mb-input := TextInput {
+                                x: 4px;
+                                width: parent.width - 8px;
+                                text <=> root.mb-text;
+                                color: Pal.fg;
+                                single-line: true;
+                                wrap: no-wrap;
+                                read-only: root.mb-read-only;
+                                vertical-alignment: center;
+                                edited => {
+                                    root.mb-edited();
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    height: 24px;
+                    background: Pal.bar-bg;
+
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        spacing: 16px;
+                        Text {
+                            text: root.echo;
+                            color: Pal.bar-fg;
+                            horizontal-stretch: 1;
+                            overflow: elide;
+                            wrap: no-wrap;
+                            vertical-alignment: center;
+                        }
+
+                        Text {
+                            text: root.pos-text;
+                            color: Pal.bar-fg;
+                            vertical-alignment: center;
+                        }
+
+                        Text {
+                            text: root.newline-text;
+                            color: Pal.bar-fg;
+                            vertical-alignment: center;
+                        }
+
+                        Text {
+                            text: root.encoding-text;
+                            color: Pal.bar-fg;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+
+            font-dlg := FontDialog {
+                visible: root.font-dlg-visible;
+                width: parent.width;
+                height: parent.height;
+                items: root.font-items;
+                selected: root.font-sel;
+                filter <=> root.font-filter;
+                sample-family: root.font-sample;
+                pick(i) => {
+                    root.font-pick(i);
+                }
+                filter-edited => {
+                    root.font-filter-edited();
+                }
+                ok => {
+                    root.font-ok();
+                }
+                cancel => {
+                    root.font-cancel();
+                }
+            }
+
+            if root.dlg-visible: ModalDialog {
+                width: parent.width;
+                height: parent.height;
+                message: root.dlg-message;
+                detail: root.dlg-detail;
+                buttons: root.dlg-buttons;
+                selected: root.dlg-sel;
+                answered(i) => {
+                    root.dlg-answered(i);
+                }
+            }
+        }
+    }
+}
