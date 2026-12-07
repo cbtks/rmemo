@@ -257,14 +257,35 @@ struct Ssh {
     chans: HashMap<ChannelId, Channel<Msg>>,
 }
 
+/// いまの設定で使える認証の方式 (パスワードが無ければ password を挙げない)。
+fn offered_methods(k: &Knobs) -> russh::MethodSet {
+    // 公開鍵は常に挙げる (方式が 1 つも無いと、サーバーが切ってしまう)。
+    let mut v = vec![russh::MethodKind::PublicKey];
+    if k.password.is_some() {
+        v.push(russh::MethodKind::Password);
+    }
+    russh::MethodSet::from(v.as_slice())
+}
+
+fn reject_with(k: &Knobs) -> Auth {
+    Auth::Reject {
+        proceed_with_methods: Some(offered_methods(k)),
+        partial_success: false,
+    }
+}
+
 impl russh::server::Handler for Ssh {
     type Error = russh::Error;
+
+    async fn auth_none(&mut self, _user: &str) -> Result<Auth, Self::Error> {
+        Ok(reject_with(&lock(&self.shared.knobs)))
+    }
 
     async fn auth_password(&mut self, user: &str, password: &str) -> Result<Auth, Self::Error> {
         let mut k = lock(&self.shared.knobs);
         k.password_attempts += 1;
         let ok = k.password.as_deref() == Some(password) && user == k.user;
-        Ok(if ok { Auth::Accept } else { Auth::reject() })
+        Ok(if ok { Auth::Accept } else { reject_with(&k) })
     }
 
     async fn auth_publickey(
@@ -278,7 +299,7 @@ impl russh::server::Handler for Ssh {
             && k.authorized
                 .iter()
                 .any(|a| a.key_data() == key.public_key.key_data());
-        Ok(if ok { Auth::Accept } else { Auth::reject() })
+        Ok(if ok { Auth::Accept } else { reject_with(&k) })
     }
 
     async fn channel_open_session(

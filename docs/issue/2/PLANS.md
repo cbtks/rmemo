@@ -460,7 +460,7 @@
   - 本物の `~/.ssh` と `SSH_AUTH_SOCK` には触れない。
 - 完了条件: `cargo test -p memo-core --features testkit testkit` で、試験用のサーバーに接続して読み書きできるテストが PASS する。
 
-### S6. memo-core: remote の接続と認証  [~] 実行中
+### S6. memo-core: remote の接続と認証  [x] 完了
 - 担当: general-purpose
 - 依存: S4、S5
 - 対象: `crates/memo-core/src/remote/{mod.rs,connect.rs,auth.rs,hostkey.rs}` (新規)
@@ -824,6 +824,25 @@
   - テスト: memo-core 433 件が PASS。
   - Python 版が書いた session.json (`remote_last` を含む) を読んで書き戻すと、同じになる。
   - rmemo は、S10 で直すまでビルドできない。そのため、S10 が終わるまで push しない。
+- 2026-12-07 S6: `remote/{mod,auth,connect,hostkey,tests}.rs` を作った。
+  - 中身は次のとおり。
+    - `RemoteManager` (プール、`call`、`abort_connecting`、`canonical`)
+    - 認証の順
+    - known_hosts (自前の書き込みで 0600 / 0700)
+    - 鍵の種類の制限
+    - ProxyJump
+    - ログの callback
+  - testkit に、auth_none と、実際に許可する方式の広告を足した。
+  - テスト: remote 72 件。memo-core 全体は、testkit 付きで 487 件が PASS。windows-gnu の clippy が通る。
+  - 決めたこと:
+    - `Prompter` は async にした。応答を待つ間も keepalive と取り消しが動く。応答を待つ時間は、10 秒の制限に数えない。
+    - 秘密は `zeroize` (`Zeroizing<String>`) で持つ。russh の中に渡した写しは消せない。
+    - ローカルのユーザー名が無いときは、新しい文言を出す: `ユーザー名を決められません。場所に user@ を書くか、~/.ssh/config に User を書いてください: {host}`。
+  - 元の版との差は次のとおり。
+    - ハンドシェイクとバナーの時間切れは、同じ文言になる。
+    - I/O のエラーの文言は、Rust のものになる。
+    - known_hosts で、そのホストの行に未知の鍵の種類があると、ファイル全体を読めないとみなし、未知のホストとして確かめる。
+    - エージェントの署名の失敗では、russh の接続は壊れない。接続し直すのは、接続が実際に閉じたときだけ。
 
 ## 改訂履歴
 
