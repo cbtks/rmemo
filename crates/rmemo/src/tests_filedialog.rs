@@ -15,7 +15,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use memo_core::filedialog::OVERWRITE_BUTTONS;
+use memo_core::filedialog::{CANCELLED_STATUS, OVERWRITE_BUTTONS};
 use memo_core::location::DocPath;
 use memo_core::osdep::{Env, Os};
 use memo_core::storage::{PlaceTab, RemoteLast};
@@ -763,6 +763,32 @@ impl RT {
         self.ui().invoke_fd_cancel();
     }
 
+    /// 一覧の `i` 行目の中の点 (窓の座標)。
+    fn row_point(&self, i: usize) -> slint::LogicalPosition {
+        let ui = self.ui();
+        slint::LogicalPosition::new(
+            ui.get_fd_list_x() + 40.0,
+            ui.get_fd_list_y() + i as f32 * 24.0 + 12.0,
+        )
+    }
+
+    /// 一覧の行を実際にダブルクリックする (ポインタの押す、離すを 2 回)。
+    fn double_click(&self, i: usize) {
+        use slint::platform::{PointerEventButton, WindowEvent};
+        let position = self.row_point(i);
+        for _ in 0..2 {
+            self.t.f.dispatch(WindowEvent::PointerMoved { position });
+            self.t.f.dispatch(WindowEvent::PointerPressed {
+                position,
+                button: PointerEventButton::Left,
+            });
+            self.t.f.dispatch(WindowEvent::PointerReleased {
+                position,
+                button: PointerEventButton::Left,
+            });
+        }
+    }
+
     /// 一覧の行 (`activate`)。
     fn activate(&self, i: i32) {
         self.ui().invoke_fd_row_activated(i);
@@ -1317,14 +1343,20 @@ fn remote_save_check_cancels_with_the_dialog_and_cannot_be_doubled() {
     rt.accept();
     assert_eq!(rt.status(), BUSY_MSG);
     assert!(rt.busy());
-    // Esc / C-g: このダイアログが始めた操作なので取り消す
+    // Esc / C-g: このダイアログが始めた操作だけを取り消す。ダイアログは開いたまま
     rt.t.f.ctrl("g");
-    assert!(!rt.visible() && !rt.busy());
-    assert_eq!(rt.results(), [None]);
+    assert!(rt.visible() && !rt.busy());
+    assert!(rt.results().is_empty());
+    assert_eq!(rt.status(), CANCELLED_STATUS);
     rt.set_delay(Duration::ZERO);
     std::thread::sleep(Duration::from_millis(100));
     rt.poll();
     assert!(!rt.ui().get_dlg_visible()); // 取り消したあとの結果は無視される
+    assert_eq!(rt.status(), CANCELLED_STATUS);
+    // 動いている操作が無ければ、閉じる
+    rt.t.f.ctrl("g");
+    assert!(!rt.visible());
+    assert_eq!(rt.results(), [None]);
 }
 
 #[test]
@@ -1336,14 +1368,48 @@ fn c_g_cancels_the_listing_started_by_the_dialog() {
     rt.connect();
     assert!(rt.busy());
     rt.t.f.ctrl("g");
-    assert!(!rt.visible() && !rt.busy());
-    assert_eq!(rt.results(), [None]);
+    // 1 回目: 始めた操作だけ取り消す (開いたまま)
+    assert!(rt.visible() && !rt.busy());
+    assert!(rt.results().is_empty());
     assert_eq!(rt.t.f.echo(), CANCELLED_MSG);
-    // 取り消した操作の結果は捨てられる (閉じた後に何も起きない)
+    assert_eq!(rt.status(), CANCELLED_STATUS);
+    // 取り消した操作の結果は捨てられる
     rt.set_delay(Duration::ZERO);
     std::thread::sleep(Duration::from_millis(50));
     rt.poll();
+    assert!(rt.visible() && !rt.busy());
+    assert_eq!(rt.status(), CANCELLED_STATUS);
+    assert!(rt.rows().is_empty());
+    // 2 回目: 閉じる
+    rt.t.f.ctrl("g");
+    assert!(!rt.visible());
+    assert_eq!(rt.results(), [None]);
+}
+
+#[test]
+fn escape_cancels_only_the_own_operation_and_the_cancel_button_closes_with_it() {
+    let rt = RT::new();
+    rt.set_delay(Duration::from_millis(1500));
+    rt.open(Some(PlaceTab::Remote));
+    rt.set_host("test");
+    rt.connect();
+    assert!(rt.busy());
+    rt.t.f.key(&key(Key::Escape));
+    assert!(rt.visible() && !rt.busy());
+    assert_eq!(rt.status(), CANCELLED_STATUS);
+    // 続けて別の操作を始められる
+    rt.set_delay(Duration::ZERO);
+    rt.connect();
+    rt.settle();
+    assert_eq!(rt.status(), "test: /home/user");
+    // 「キャンセル」のボタン (窓の ×) は、動いている操作も取り消して閉じる
+    rt.set_delay(Duration::from_millis(1500));
+    rt.go();
+    assert!(rt.busy());
+    rt.ui().invoke_fd_close();
     assert!(!rt.visible() && !rt.busy());
+    assert_eq!(rt.results(), [None]);
+    assert_eq!(rt.t.f.echo(), CANCELLED_MSG);
 }
 
 #[test]
@@ -1609,4 +1675,43 @@ fn remote_tab_without_a_link_is_unavailable_but_local_works() {
     t.f.ui.invoke_fd_tab_clicked(0);
     t.enter("a.txt");
     assert_eq!(t.results(), [t.local("a.txt")]);
+}
+
+#[test]
+fn double_click_on_a_local_row_enters_directory_and_opens_file() {
+    let rt = RT::new();
+    rt.t.file("sub/inner.txt");
+    rt.t.file("top.txt");
+    rt.open(Some(PlaceTab::Local));
+    assert_eq!(rt.rows(), ["..", "sub/", "top.txt"]);
+    rt.double_click(1);
+    assert_eq!(rt.dir(), rt.t.work.join("sub").to_string_lossy());
+    assert_eq!(rt.rows(), ["..", "inner.txt"]);
+    rt.double_click(0);
+    assert_eq!(rt.rows(), ["..", "sub/", "top.txt"]);
+    rt.double_click(2);
+    assert!(!rt.visible());
+    assert_eq!(rt.results(), [rt.t.local("top.txt")]);
+}
+
+#[test]
+fn double_click_on_a_remote_row_enters_directory_and_opens_file() {
+    let rt = RT::new();
+    rt.rwrite("sub/inner.txt", "i\n");
+    rt.rwrite("top.txt", "t\n");
+    rt.open(Some(PlaceTab::Remote));
+    rt.set_host("test");
+    rt.connect();
+    rt.settle();
+    assert_eq!(rt.rows(), ["..", "sub/", "top.txt"]);
+    rt.double_click(1);
+    rt.settle();
+    assert_eq!(rt.dir(), "/home/user/sub");
+    assert_eq!(rt.rows(), ["..", "inner.txt"]);
+    rt.double_click(0);
+    rt.settle();
+    assert_eq!(rt.rows(), ["..", "sub/", "top.txt"]);
+    rt.double_click(2);
+    assert!(!rt.visible());
+    assert_eq!(rt.results(), [rt.remote("top.txt")]);
 }

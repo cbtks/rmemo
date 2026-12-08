@@ -30,7 +30,7 @@ use memo_core::remote::fs::RemoteEntry;
 use memo_core::remote::worker::{Job, JobCtx, JobResult, OpId};
 use memo_core::remote::{self, RemoteError};
 use memo_core::storage::PlaceTab;
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
 
 use crate::MainWindow;
 use crate::app::{App, Link};
@@ -66,6 +66,19 @@ pub struct FileHost {
     confirm: Confirm,
     os: Os,
     env: Env,
+}
+
+/// 中身が違うときだけ `model` を置き換える。置き換えると行の部品が作り直され、クリックの途中の状態
+/// (ダブルクリックの 1 回目) が消えるので、変わらない一覧は触らない。
+fn set_if_changed(model: &VecModel<SharedString>, new: Vec<SharedString>) {
+    let same = model.row_count() == new.len()
+        && new
+            .iter()
+            .enumerate()
+            .all(|(i, s)| model.row_data(i).as_ref() == Some(s));
+    if !same {
+        model.set_vec(new);
+    }
 }
 
 fn strings(v: &[&str]) -> ModelRc<SharedString> {
@@ -107,6 +120,7 @@ impl FileHost {
         wire!(on_fd_type_selected, |h, v| h.type_selected(&v));
         wire!(on_fd_accept, |h| h.accept());
         wire!(on_fd_cancel, |h| h.cancel());
+        wire!(on_fd_close, |h| h.close_dialog());
         wire!(on_fd_move, |h, d| h.move_sel(d));
         host
     }
@@ -186,7 +200,8 @@ impl FileHost {
         let d = &c.dlg;
         ui.set_fd_tab(i32::from(d.tab() == PlaceTab::Remote));
         ui.set_fd_drive_visible(d.drive_visible() && d.tab() == PlaceTab::Local);
-        c.drives.set_vec(
+        set_if_changed(
+            &c.drives,
             d.drives()
                 .iter()
                 .map(|s| s.as_str().into())
@@ -199,13 +214,15 @@ impl FileHost {
         ui.set_fd_drive_index(di.map_or(-1, |i| i as i32));
         ui.set_fd_dir(d.dir_text().into());
         ui.set_fd_host(d.host_text().into());
-        c.hosts.set_vec(
+        set_if_changed(
+            &c.hosts,
             d.hosts()
                 .iter()
                 .map(|s| s.as_str().into())
                 .collect::<Vec<SharedString>>(),
         );
-        c.rows.set_vec(
+        set_if_changed(
+            &c.rows,
             d.display_rows()
                 .iter()
                 .map(|s| s.as_str().into())
@@ -479,7 +496,24 @@ impl FileHost {
         (self.confirm)(choice, cb);
     }
 
+    /// Esc と C-g。このダイアログが始めた操作 (接続、一覧、存在の確認) が動いていれば、その操作だけを
+    /// 取り消して開いたままにする (元の版は取り消して閉じる。意図した違い)。動いていなければ閉じる。
     pub fn cancel(self: &Rc<Self>) {
+        self.pull_fields();
+        self.with_app(|h, mut a| {
+            h.push_state(a.as_deref_mut());
+            if h.with(|c| c.own.is_some()) == Some(true) {
+                h.drop_own(a);
+                h.sync_status();
+                h.focus_name();
+                return;
+            }
+            h.close(a, None);
+        });
+    }
+
+    /// 「キャンセル」のボタン: 動いている操作があれば取り消して、閉じる。
+    pub fn close_dialog(self: &Rc<Self>) {
         self.pull_fields();
         self.with_app(|h, a| h.close(a, None));
     }

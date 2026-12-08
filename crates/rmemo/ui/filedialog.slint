@@ -84,6 +84,10 @@ export component FileDialog inherits Rectangle {
     in-out property <string> host;
     in property <[string]> hosts;
 
+    // 表示中の一覧の左上 (窓の座標。テストが行をクリックする位置を知るため)
+    out property <length> list-x: root.tab == 1 ? remote-list.absolute-position.x : local-list.absolute-position.x;
+    out property <length> list-y: root.tab == 1 ? remote-list.absolute-position.y : local-list.absolute-position.y;
+
     callback tab-clicked(int);
     callback drive-selected(string);
     callback go();

@@ -172,7 +172,11 @@ export component MainWindow inherits Window {
     callback fd-host-picked(string);
     callback fd-type-selected(string);
     callback fd-accept();
+    out property <length> fd-list-x: file-dlg.list-x;
+    out property <length> fd-list-y: file-dlg.list-y;
     callback fd-cancel();
+    // 「キャンセル」のボタン (動いている操作も取り消して閉じる)
+    callback fd-close();
     callback fd-move(int);
     public function fd-focus() {
         file-dlg.focus-name();
@@ -589,7 +593,7 @@ export component MainWindow inherits Window {
                     root.fd-accept();
                 }
                 cancel => {
-                    root.fd-cancel();
+                    root.fd-close();
                 }
             }
 

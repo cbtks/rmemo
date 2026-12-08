@@ -200,6 +200,8 @@ impl SlintDialogs {
             ui.set_secret_text("".into());
             ui.set_secret_visible(false);
             Self::refocus(&ui);
+            // 認証の入力の間だけ止めていた IME を戻す (フォーカスの先の入力欄が使う)
+            crate::winit_hook::set_ime_allowed(&ui, true);
         }
         cb(value);
         Self::show_next(ui, state);
@@ -233,6 +235,8 @@ impl SlintDialogs {
                 ui.set_secret_text("".into());
                 ui.set_secret_visible(true);
                 ui.invoke_secret_focus();
+                // パスワードの欄では IME を使わない (Slint はフォーカスで IME を有効にするので、その後で止める)
+                crate::winit_hook::set_ime_allowed(&ui, false);
                 st.shown = Some(Shown::Secret(cb));
             }
         }
