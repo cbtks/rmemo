@@ -1683,12 +1683,14 @@ fn double_click_on_a_local_row_enters_directory_and_opens_file() {
     rt.t.file("sub/inner.txt");
     rt.t.file("top.txt");
     rt.open(Some(PlaceTab::Local));
-    assert_eq!(rt.rows(), ["..", "sub/", "top.txt"]);
+    // ローカルの一覧のディレクトリの区切りは、Windows では `\`
+    let sub = if cfg!(windows) { "sub\\" } else { "sub/" };
+    assert_eq!(rt.rows(), ["..", sub, "top.txt"]);
     rt.double_click(1);
     assert_eq!(rt.dir(), rt.t.work.join("sub").to_string_lossy());
     assert_eq!(rt.rows(), ["..", "inner.txt"]);
     rt.double_click(0);
-    assert_eq!(rt.rows(), ["..", "sub/", "top.txt"]);
+    assert_eq!(rt.rows(), ["..", sub, "top.txt"]);
     rt.double_click(2);
     assert!(!rt.visible());
     assert_eq!(rt.results(), [rt.t.local("top.txt")]);
