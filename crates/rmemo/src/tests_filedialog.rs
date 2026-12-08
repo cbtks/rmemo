@@ -775,6 +775,11 @@ impl RT {
     /// 一覧の行を実際にダブルクリックする (ポインタの押す、離すを 2 回)。
     fn double_click(&self, i: usize) {
         use slint::platform::{PointerEventButton, WindowEvent};
+        // 条件で作る要素 (Windows のドライブの欄) は、イベントを配るときに作られて、一覧の位置をずらす。
+        // 先にポインタを動かして作らせてから、行の位置を読む
+        self.t.f.dispatch(WindowEvent::PointerMoved {
+            position: slint::LogicalPosition::new(0.0, 0.0),
+        });
         let position = self.row_point(i);
         for _ in 0..2 {
             self.t.f.dispatch(WindowEvent::PointerMoved { position });
