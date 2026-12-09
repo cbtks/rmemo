@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=rmemo
-Name[ja]=メモ (Rust 版)
-Comment=Windows メモ帳風のマルチタブ テキストエディタ
+Name[ja]=メモ
+Comment=マルチタブ テキストエディタ
 Exec=rmemo %F
 Icon=accessories-text-editor
 Terminal=false
