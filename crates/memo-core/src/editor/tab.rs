@@ -6,6 +6,8 @@ use std::path::PathBuf;
 use ropey::Rope;
 
 use super::{Editor, normalize_newlines};
+use crate::location::{DocPath, RemoteLocation};
+use crate::osdep::{self, Os};
 use crate::textio::{DiskStamp, Document, Newline, TextEncoding};
 
 /// 自動保存のデバウンス (最後の変更からこれだけ待つ)。ミリ秒。
@@ -18,6 +20,41 @@ pub const TAB_LABEL_MAX: usize = 24;
 /// 最後の変更から `AUTOSAVE_MS` 経ったか。時刻はミリ秒 (基準は呼び出し側で一貫していればよい)。
 pub fn autosave_due(last_change_ms: Option<u64>, now_ms: u64) -> bool {
     last_change_ms.is_some_and(|t| now_ms.saturating_sub(t) >= AUTOSAVE_MS)
+}
+
+/// 未読み込みのタブを保存しようとしたときのメッセージ (元の `NOT_LOADED_MSG`)。
+pub const NOT_LOADED_MSG: &str =
+    "未読み込みのタブは保存できません (読み込んでから保存してください)";
+
+/// 未読み込みのタブで、本文が要る操作 (検索・置換・プレビュー) をしようとしたときのメッセージ。
+/// 元の版には無い (元は説明の本文を対象にしていた)。
+pub const NOT_LOADED_USE_MSG: &str =
+    "未読み込みのタブでは使えません (読み込んでから実行してください)";
+
+/// 新しく作る文書の改行コード (元の `new_file_newline`)。リモートは常に LF、ローカルは OS の既定。
+pub fn new_file_newline(os: Os, target: &DocPath) -> Newline {
+    osdep::default_newline_for(os, target)
+}
+
+/// 実行中の OS での `new_file_newline`。
+pub fn new_file_newline_here(target: &DocPath) -> Newline {
+    new_file_newline(Os::current(), target)
+}
+
+/// タブの読み込みの状態 (リモートのタブだけが `Loaded` 以外になる)。
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum LoadState {
+    /// セッションから復元しただけ。まだ接続していない。
+    Unloaded,
+    /// 読み込みの操作が動いている。
+    Loading,
+    /// 別のリモート操作が動いているので、終わるのを待っている。
+    Waiting,
+    /// 読み込みに失敗した (理由)。再試行で読み直す。
+    Failed(String),
+    /// 読み込み済み (ローカルのタブと新しい文書は常にこれ)。
+    #[default]
+    Loaded,
 }
 
 /// 自動保存で何をするか (元の `_autosave`)。
@@ -76,10 +113,7 @@ impl Editor {
     /// どちらも無ければ `無題`。
     pub fn title(&self) -> String {
         if let Some(p) = &self.path {
-            return p
-                .file_name()
-                .map_or_else(|| p.to_string_lossy(), |n| n.to_string_lossy())
-                .into_owned();
+            return p.file_name();
         }
         for i in 0..self.line_count() {
             let start = self.line_start(i);
@@ -137,7 +171,8 @@ impl Editor {
 
     /// 開いたファイルの文書。`doc` の改行・BOM・文字コードを引き継ぐ。
     /// `stamp` は読む前に取ったディスクの状態。
-    pub fn from_file(path: PathBuf, doc: &Document, stamp: Option<DiskStamp>) -> Self {
+    /// リモートの文書にも使う (そのとき `stamp` は読んだときの stat から作る。無ければ None)。
+    pub fn from_file(path: DocPath, doc: &Document, stamp: Option<DiskStamp>) -> Self {
         let mut e = Editor::new(doc.newline);
         e.path = Some(path);
         e.bom = doc.bom;
@@ -153,6 +188,130 @@ impl Editor {
         e.untitled_path = Some(path);
         e.load(&doc.text);
         e
+    }
+
+    /// セッションから復元するリモートのタブ。接続せず、場所だけを示す `Unloaded` にする。
+    /// 本文はプレースホルダで、読み込む (`fill_loaded`) までは編集できず、未変更。
+    pub fn unloaded_remote(loc: RemoteLocation) -> Self {
+        let mut e = Editor::new(Newline::Lf);
+        e.path = Some(DocPath::Remote(loc));
+        e.load_state = LoadState::Unloaded;
+        e.show_placeholder();
+        e
+    }
+
+    /// 読み込みの状態。
+    pub fn load_state(&self) -> &LoadState {
+        &self.load_state
+    }
+
+    /// 読み込み済みか。`false` のあいだは編集できず、保存・自動保存・外部変更の確認の対象にならない。
+    pub fn is_loaded(&self) -> bool {
+        self.load_state == LoadState::Loaded
+    }
+
+    /// 読み込みに失敗した理由。失敗していなければ None。
+    pub fn load_error(&self) -> Option<&str> {
+        match &self.load_state {
+            LoadState::Failed(r) => Some(r),
+            _ => None,
+        }
+    }
+
+    /// 未読み込みのあいだのカーソルの位置 (文字)。
+    pub fn pending_cursor(&self) -> usize {
+        self.pending_cursor
+    }
+
+    /// session.json に書くカーソルの位置。未読み込みなら `pending_cursor`、そうでなければ今のカーソル。
+    pub fn session_cursor(&self) -> usize {
+        if self.is_loaded() {
+            self.cursor
+        } else {
+            self.pending_cursor
+        }
+    }
+
+    /// 復元するカーソルの位置を決める (元の `set_cursor_offset`)。未読み込みなら `pending_cursor` に取っておく
+    /// (本文はまだ無い)。
+    pub fn set_cursor_offset(&mut self, n: usize) {
+        if self.is_loaded() {
+            self.set_cursor(n);
+        } else {
+            self.pending_cursor = n;
+        }
+    }
+
+    /// 読み込みの操作を始めた。`Loaded` のタブには何もしない。
+    pub fn begin_loading(&mut self) {
+        if self.is_loaded() {
+            return;
+        }
+        self.load_state = LoadState::Loading;
+        self.show_placeholder();
+    }
+
+    /// 別の操作の終わりを待つ。`Loaded` のタブには何もしない。
+    pub fn begin_waiting(&mut self) {
+        if self.is_loaded() {
+            return;
+        }
+        self.load_state = LoadState::Waiting;
+        self.show_placeholder();
+    }
+
+    /// 読み込みに失敗した。理由を本文に出す (再試行のボタンは UI が出す)。`Loaded` のタブには何もしない。
+    pub fn fail_load(&mut self, reason: &str) {
+        if self.is_loaded() {
+            return;
+        }
+        self.load_state = LoadState::Failed(reason.to_owned());
+        self.show_placeholder();
+    }
+
+    /// 取りやめなどで、また `Unloaded` に戻す。`Loaded` のタブには何もしない。
+    pub fn reset_unloaded(&mut self) {
+        if self.is_loaded() {
+            return;
+        }
+        self.load_state = LoadState::Unloaded;
+        self.show_placeholder();
+    }
+
+    /// 今の状態でのプレースホルダの本文。`Loaded` や無名タブでは None。
+    pub fn placeholder_text(&self) -> Option<String> {
+        let full = self.path.as_ref()?.display_full();
+        match &self.load_state {
+            LoadState::Loaded => None,
+            LoadState::Failed(reason) => Some(format!(
+                "読み込めませんでした: {full}\n\n{reason}\n\n\
+                 「再試行」で読み込み直します。閉じるにはタブの × か C-x k を使います。"
+            )),
+            _ => Some(format!(
+                "未読み込み: {full}\n\nこのタブを表示すると、接続して読み込みます。"
+            )),
+        }
+    }
+
+    /// 本文をプレースホルダにする (履歴なし・未変更。`pending_cursor` は変えない)。
+    fn show_placeholder(&mut self) {
+        let text = self.placeholder_text().unwrap_or_default();
+        self.load(&text);
+    }
+
+    /// 未読み込みのタブに、読み込んだ文書を入れて `Loaded` にする (元の `fill_loaded`)。
+    /// 改行・BOM・文字コードは `doc` の値。カーソルは `pending_cursor` (本文の長さに丸める)。
+    /// `stamp` は読む前に取ったディスクの状態 (リモートは無ければ None)。
+    pub fn fill_loaded(&mut self, doc: &Document, stamp: Option<DiskStamp>) {
+        self.load_state = LoadState::Loaded;
+        self.newline = doc.newline;
+        self.bom = doc.bom;
+        self.encoding = doc.encoding;
+        self.load(&doc.text);
+        let pos = self.pending_cursor;
+        self.set_cursor(pos);
+        self.pending_cursor = 0;
+        self.disk_stamp = stamp;
     }
 
     /// 読み直した文書で入れ直す。カーソルは元の行・桁 (行が無ければ末尾、桁は行末に丸める)。
@@ -174,12 +333,13 @@ impl Editor {
     /// (呼び出し側が削除する)。未変更にして入力のまとめを切る。
     pub fn saved(
         &mut self,
-        new_path: Option<PathBuf>,
+        new_path: Option<DocPath>,
         stamp: Option<DiskStamp>,
     ) -> Option<PathBuf> {
         let mut orphan = None;
         if let Some(p) = new_path {
             self.path = Some(p);
+            self.remote_real = None;
             self.cancel_autosave();
             orphan = self.untitled_path.take();
         }
@@ -188,10 +348,11 @@ impl Editor {
         orphan
     }
 
-    /// 元のファイルが無くなったときなど、内容と履歴を残して無名タブにする。
+    /// 元のファイルが無くなったときなど、内容と履歴を残して無名タブにする (リモートのタブもローカルの無名タブになる)。
     /// その後 `autosave_plan` に従ってすぐ無名タブのファイルに書く。
     pub fn to_untitled(&mut self, newline: Newline) {
         self.path = None;
+        self.remote_real = None;
         self.disk_stamp = None;
         self.newline = newline;
         self.bom = false;

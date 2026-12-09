@@ -2,8 +2,9 @@ import { Palette } from "std-widgets.slint";
 import { RowData, TabItem, Pal, MenuRow } from "globals.slint";
 import { EditorView } from "editorview.slint";
 import { TabBar } from "tabbar.slint";
-import { ModalDialog } from "dialog.slint";
+import { ModalDialog, SecretDialog } from "dialog.slint";
 import { FontDialog } from "fontdlg.slint";
+import { FileDialog } from "filedialog.slint";
 import { HelpWindow, AboutWindow, SystemProbe } from "subwindows.slint";
 
 export { RowData, TabItem, Pal, MenuRow, HelpWindow, AboutWindow, SystemProbe }
@@ -96,7 +97,12 @@ export component MainWindow inherits Window {
 
     // ---- ステータスバー ----
     in property <string> echo;
+    // 読み込みに失敗した未読み込みのタブの「再試行」のボタン
+    in property <bool> retry-visible;
+    callback retry-load();
     in property <string> pos-text;
+    // リモートのタブの場所 (host:path)。ローカルのタブでは空で、出さない
+    in property <string> location-text;
     in property <string> newline-text;
     in property <string> encoding-text;
 
@@ -121,6 +127,62 @@ export component MainWindow inherits Window {
         } else if (text == Key.LeftArrow || text == Key.Backtab || (text == Key.Tab && shift)) {
             root.dlg-sel = Math.mod(root.dlg-sel + root.dlg-buttons.length - 1, root.dlg-buttons.length);
         }
+    }
+
+    // ---- 認証の入力のダイアログ (Rust の SlintDialogs が使う) ----
+    in property <bool> secret-visible;
+    in property <string> secret-title;
+    in property <string> secret-prompt;
+    // 入力した文字列 (終わったら Rust が空にする)
+    in-out property <string> secret-text;
+    // true: OK、false: 取り消し (ESC、C-g、キャンセル)
+    callback secret-answered(bool);
+    public function secret-focus() {
+        secret-dlg.focus-input();
+    }
+
+    // ---- ファイルのダイアログ (Rust の SlintDialogs が使う。中身は filedialog.slint) ----
+    in property <bool> fd-visible;
+    in property <string> fd-title;
+    in property <string> fd-action;
+    in property <int> fd-tab;
+    in property <bool> fd-drive-visible;
+    in property <[string]> fd-drives;
+    in-out property <int> fd-drive-index: -1;
+    in-out property <string> fd-dir;
+    in property <[string]> fd-rows;
+    in property <int> fd-sel: -1;
+    in-out property <string> fd-name;
+    in property <bool> fd-type-visible;
+    in property <[string]> fd-types;
+    in-out property <int> fd-type-index: 0;
+    in property <string> fd-status;
+    in-out property <string> fd-host;
+    in property <[string]> fd-hosts;
+    callback fd-tab-clicked(int);
+    callback fd-cycle-tab(bool);
+    callback fd-drive-selected(string);
+    callback fd-go();
+    callback fd-row-clicked(int);
+    callback fd-row-activated(int);
+    callback fd-name-edited();
+    callback fd-dir-edited();
+    callback fd-host-edited();
+    callback fd-connect();
+    callback fd-host-picked(string);
+    callback fd-type-selected(string);
+    callback fd-accept();
+    out property <length> fd-list-x: file-dlg.list-x;
+    out property <length> fd-list-y: file-dlg.list-y;
+    callback fd-cancel();
+    // 「キャンセル」のボタン (動いている操作も取り消して閉じる)
+    callback fd-close();
+    callback fd-move(int);
+    public function fd-focus() {
+        file-dlg.focus-name();
+    }
+    public function fd-reveal() {
+        file-dlg.reveal();
     }
 
     // ---- 外観 ----
@@ -279,6 +341,37 @@ export component MainWindow inherits Window {
                 root.dlg-key(event.text, event.modifiers.control, event.modifiers.shift);
                 return accept;
             }
+            // 認証の入力: ESC、C-g、Return だけ受けて、あとは入力欄に任せる
+            if (root.secret-visible) {
+                if (event.text == Key.Escape || (event.modifiers.control && event.text == "g")) {
+                    root.secret-answered(false);
+                    return accept;
+                } else if (event.text == Key.Return) {
+                    root.secret-answered(true);
+                    return accept;
+                }
+                return reject;
+            }
+            // ファイルのダイアログ: ESC、C-g、Return、上下、Ctrl+Tab だけ受けて、あとは入力欄に任せる
+            if (root.fd-visible) {
+                if (event.text == Key.Escape || (event.modifiers.control && event.text == "g")) {
+                    root.fd-cancel();
+                    return accept;
+                } else if (event.modifiers.control && (event.text == Key.Tab || event.text == Key.Backtab)) {
+                    root.fd-cycle-tab(event.modifiers.shift || event.text == Key.Backtab);
+                    return accept;
+                } else if (event.text == Key.Return) {
+                    file-dlg.handle-return();
+                    return accept;
+                } else if (event.text == Key.UpArrow) {
+                    root.fd-move(-1);
+                    return accept;
+                } else if (event.text == Key.DownArrow) {
+                    root.fd-move(1);
+                    return accept;
+                }
+                return reject;
+            }
             // フォントのダイアログ: ESC、Return、上下だけ受けて、あとは絞り込みの入力欄に任せる
             if (root.font-dlg-visible) {
                 if (event.text == Key.Escape || (event.modifiers.control && event.text == "g")) {
@@ -369,6 +462,12 @@ export component MainWindow inherits Window {
                             vertical-alignment: center;
                         }
 
+                        if root.location-text != "": Text {
+                            text: root.location-text;
+                            color: Pal.bar-fg;
+                            vertical-alignment: center;
+                        }
+
                         Text {
                             text: root.pos-text;
                             color: Pal.bar-fg;
@@ -386,6 +485,31 @@ export component MainWindow inherits Window {
                             color: Pal.bar-fg;
                             vertical-alignment: center;
                         }
+                    }
+                }
+            }
+
+            // 読み込みに失敗したタブの「再試行」(編集領域の中央、上から 7 割の高さ)
+            if root.retry-visible: Rectangle {
+                width: max(72px, retry-text.preferred-width + 24px);
+                height: 28px;
+                x: view.x + (view.width - self.width) / 2;
+                y: view.y + view.height * 0.7 - self.height / 2;
+                background: Pal.tab-bg;
+                border-width: 1px;
+                border-color: Pal.border;
+                border-radius: 3px;
+
+                retry-text := Text {
+                    text: "再試行";
+                    color: Pal.fg;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                TouchArea {
+                    clicked => {
+                        root.retry-load();
                     }
                 }
             }
@@ -409,6 +533,79 @@ export component MainWindow inherits Window {
                 }
                 cancel => {
                     root.font-cancel();
+                }
+            }
+
+            file-dlg := FileDialog {
+                visible: root.fd-visible;
+                width: parent.width;
+                height: parent.height;
+                title: root.fd-title;
+                action: root.fd-action;
+                tab: root.fd-tab;
+                drive-visible: root.fd-drive-visible;
+                drives: root.fd-drives;
+                drive-index <=> root.fd-drive-index;
+                dir <=> root.fd-dir;
+                rows: root.fd-rows;
+                selected: root.fd-sel;
+                name <=> root.fd-name;
+                type-visible: root.fd-type-visible;
+                types: root.fd-types;
+                type-index <=> root.fd-type-index;
+                status: root.fd-status;
+                host <=> root.fd-host;
+                hosts: root.fd-hosts;
+                tab-clicked(i) => {
+                    root.fd-tab-clicked(i);
+                }
+                drive-selected(v) => {
+                    root.fd-drive-selected(v);
+                }
+                go => {
+                    root.fd-go();
+                }
+                row-clicked(i) => {
+                    root.fd-row-clicked(i);
+                }
+                row-activated(i) => {
+                    root.fd-row-activated(i);
+                }
+                name-edited => {
+                    root.fd-name-edited();
+                }
+                dir-edited => {
+                    root.fd-dir-edited();
+                }
+                host-edited => {
+                    root.fd-host-edited();
+                }
+                connect => {
+                    root.fd-connect();
+                }
+                host-picked(v) => {
+                    root.fd-host-picked(v);
+                }
+                type-selected(v) => {
+                    root.fd-type-selected(v);
+                }
+                accept => {
+                    root.fd-accept();
+                }
+                cancel => {
+                    root.fd-close();
+                }
+            }
+
+            secret-dlg := SecretDialog {
+                visible: root.secret-visible;
+                width: parent.width;
+                height: parent.height;
+                title: root.secret-title;
+                prompt: root.secret-prompt;
+                text <=> root.secret-text;
+                answered(ok) => {
+                    root.secret-answered(ok);
                 }
             }
 

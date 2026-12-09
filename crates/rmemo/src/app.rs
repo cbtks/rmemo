@@ -16,7 +16,7 @@ use std::time::Instant;
 use memo_core::editor::{CommandCtx, Editor, Outcome};
 use memo_core::instance::Server;
 use memo_core::keymap::{Key, KeyInput, Keymap, NamedKey, ResultKind, Scheme};
-use memo_core::keymap::{normalize, should_swallow};
+use memo_core::keymap::{cancels_remote, normalize, should_swallow};
 use memo_core::layout::{Layout, Scroll};
 use memo_core::osdep::{self, Env, Os};
 use memo_core::selection;
@@ -82,6 +82,8 @@ pub struct Services {
     pub open_url: UrlOpener,
     /// 導入済みのフォントのファミリーの一覧 (テストでは差し替える)。
     pub fonts: Rc<dyn Fn() -> Vec<crate::fontdlg::FontEntry>>,
+    /// リモートの接続の設定 (ワーカーのスレッドは、初めてリモートを使うときに作る)。
+    pub remote: memo_core::remote::RemoteOptions,
 }
 
 /// `App` を後から動かす手がかり。ダイアログの答えや timer のように、`App` を借りていない場所から
@@ -94,6 +96,12 @@ pub struct Services {
 pub struct Link {
     app: Rc<RefCell<RcWeak<RefCell<App>>>>,
     queue: Rc<RefCell<VecDeque<Cont>>>,
+}
+
+impl std::fmt::Debug for Link {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Link")
+    }
 }
 
 /// 後で `App` に対して行う処理。
@@ -207,7 +215,7 @@ pub struct App {
     pub(crate) strip_first: usize,
     pub(crate) strip_follow: bool,
     pub(crate) tab_widths: HashMap<String, f32>,
-    pub(crate) last_tabs: Vec<(String, u32, bool, usize)>,
+    pub(crate) last_tabs: Vec<(String, u32, bool, usize, String)>,
     // ミニバッファと、それを使う検索・置換 (isearch_ui.rs)
     pub(crate) mb_visible: bool,
     pub(crate) search: SearchUi,
@@ -219,6 +227,10 @@ pub struct App {
     pub(crate) env: Env,
     pub(crate) open_url: UrlOpener,
     pub(crate) fonts: Rc<dyn Fn() -> Vec<crate::fontdlg::FontEntry>>,
+    /// リモートの操作 (remote_ui.rs)。
+    pub(crate) remote: crate::remote_ui::RemoteUi,
+    /// session.json の `remote_last` (ファイルのダイアログが最後に使った場所。閉じたときに更新して保存する)。
+    pub(crate) remote_last: Option<memo_core::storage::RemoteLast>,
     // フォントのダイアログ、ヘルプ、About、システムの外観を読む窓
     pub(crate) font_dlg: Option<crate::fontdlg::FontDlg>,
     pub(crate) help: Option<crate::HelpWindow>,
@@ -329,6 +341,8 @@ impl App {
             env: services.env,
             open_url: services.open_url,
             fonts: services.fonts,
+            remote: crate::remote_ui::RemoteUi::new(services.remote),
+            remote_last: None,
             font_dlg: None,
             help: None,
             about: None,
@@ -406,6 +420,7 @@ impl App {
             });
         }
         on!(on_typed, |a, t| a.on_typed(&t));
+        on!(on_retry_load, |a| a.retry_load());
         on!(on_left_pressed, |a, x, y, shift| a
             .on_left_pressed(x, y, shift));
         on!(on_dragged, |a, x, y| a.on_dragged(x, y));
@@ -704,8 +719,12 @@ impl App {
     /// `FocusScope` の `capture-key-pressed` から呼ぶ。処理した (または捨てた) なら true。
     /// false なら Slint の既定の処理 (見えない `TextInput` と IME) に任せる。
     pub fn on_key(&mut self, text: &str, ctrl: bool, alt: bool, shift: bool, meta: bool) -> bool {
+        // 認証の入力のダイアログが開いている間は、打った文字を記録しない
+        let secret = self.secret_open();
         crate::errlog::key_line(|| {
-            format!("text={text:?} ctrl={ctrl} alt={alt} shift={shift} meta={meta}")
+            crate::errlog::key_desc(secret, || {
+                format!("text={text:?} ctrl={ctrl} alt={alt} shift={shift} meta={meta}")
+            })
         });
         let Some(input) = key_input(text, ctrl, alt, shift) else {
             return false;
@@ -726,6 +745,12 @@ impl App {
             return self.minibuffer_key(&key, input, text);
         }
         self.echo.clear();
+        if cancels_remote(self.keymap.scheme(), &key) && self.remote_cancel() {
+            // Windows 風の表に C-g は無いが、実行中のリモートの操作は C-g でも取り消せる (元の版と同じ)
+            self.keymap.reset();
+            self.refresh(false);
+            return true;
+        }
         let res = self.keymap.feed(&key);
         match res.kind {
             ResultKind::Prefix => self.set_echo(format!("{}-", res.keys)),
@@ -1000,6 +1025,11 @@ impl App {
             "zoom-reset" => self.set_zoom(0),
             "toggle-wrap" => self.set_wrap(!self.wrap),
             "keyboard-quit" => {
+                // 実行中のリモートの操作の取り消しが先 (Windows 風の表の ESC も、ここへ来る)
+                if self.remote_cancel() {
+                    self.refresh(true);
+                    return;
+                }
                 // 検索・置換の取り消し → ミニバッファを閉じる → リージョンの解除 の順
                 if self.search.active() {
                     self.abort_search();
@@ -1134,6 +1164,12 @@ impl App {
         }
         // タブの切り替えや開閉は、入力欄からフォーカスが外れる操作
         self.search_focus_lost();
+        // 表示した未読み込みのタブは、続けて読み込む (元の版の `_on_tab_changed` の after_idle)
+        if !self.tabs[self.cur].ed.is_loaded() {
+            let id = self.tabs[self.cur].id;
+            self.link
+                .post(Box::new(move |a| a.ensure_loaded(id, false)));
+        }
     }
 
     // ---- IME ----

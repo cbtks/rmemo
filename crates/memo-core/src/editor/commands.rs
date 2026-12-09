@@ -148,6 +148,9 @@ impl Editor {
     }
 
     pub fn kill_region(&mut self, scheme: Scheme) -> Outcome {
+        if !self.is_loaded() {
+            return Outcome::default();
+        }
         let (s, e) = if scheme == Scheme::Windows {
             match self.selection() {
                 Some(r) => r,
@@ -197,6 +200,9 @@ impl Editor {
 
     /// カーソル位置に改行を入れる (選択は置き換えない。元の `newline`)。
     pub fn newline_command(&mut self) -> Outcome {
+        if !self.is_loaded() {
+            return Outcome::default();
+        }
         self.begin_user_action();
         self.edit(self.cursor, self.cursor, "\n");
         self.end_user_action();
@@ -207,6 +213,9 @@ impl Editor {
     /// カーソルから行末まで (行末なら改行) を kill する。直前も C-k で、そのあと何も変わっていなければ
     /// 前の kill に追記する (クリップボードには累積した文字列を書く)。
     pub fn kill_line(&mut self) -> Outcome {
+        if !self.is_loaded() {
+            return Outcome::default();
+        }
         let start = self.cursor;
         if start >= self.len() {
             return Outcome::message(MSG_BUFFER_END);
@@ -239,6 +248,9 @@ impl Editor {
 
     /// カーソルの位置の 1 書記素を消す (選択があっても、その 1 書記素だけ)。
     pub fn delete_char(&mut self) -> Outcome {
+        if !self.is_loaded() {
+            return Outcome::default();
+        }
         if self.cursor >= self.len() {
             return Outcome::message(MSG_BUFFER_END);
         }
@@ -250,6 +262,9 @@ impl Editor {
 
     /// 選択があればそれを消し、無ければ直前の 1 書記素を消す。
     pub fn delete_backward_char(&mut self) -> Outcome {
+        if !self.is_loaded() {
+            return Outcome::default();
+        }
         if let Some((s, e)) = self.selection() {
             self.replace_range(s, e, "");
         } else {
@@ -280,6 +295,9 @@ impl Editor {
     /// (選択は置き換える)。`insert_spaces` なら次のタブ位置まで空白を入れる。
     /// どちらも最後にリージョンを解除して選択を畳む (元の版も字下げのあとに `deactivate_region` を呼ぶ)。
     pub fn insert_tab(&mut self) -> Outcome {
+        if !self.is_loaded() {
+            return Outcome::default();
+        }
         let w = self.tab_width.max(1);
         if let Some((s, e)) = self.selection()
             && self.indent_on_tab
@@ -327,6 +345,9 @@ impl Editor {
     /// 文字列を貼り付ける。`replace_selection` なら選択を置き換える (1 回の undo)。
     /// 空ならクリップボードが空のメッセージだけ。リージョンを解除する。
     pub fn paste(&mut self, text: &str, replace_selection: bool) -> Outcome {
+        if !self.is_loaded() {
+            return Outcome::default();
+        }
         if text.is_empty() {
             return Outcome::message(MSG_CLIPBOARD_EMPTY);
         }
@@ -352,6 +373,9 @@ impl Editor {
     }
 
     pub fn undo_command(&mut self) -> Outcome {
+        if !self.is_loaded() {
+            return Outcome::default();
+        }
         if self.undo() {
             Outcome::scrolled()
         } else {
@@ -360,6 +384,9 @@ impl Editor {
     }
 
     pub fn redo_command(&mut self) -> Outcome {
+        if !self.is_loaded() {
+            return Outcome::default();
+        }
         if self.redo() {
             Outcome::scrolled()
         } else {
@@ -374,6 +401,9 @@ impl Editor {
     /// 全体を 1 つのまとまりにしたいときは、前後を `begin_user_action` / `end_user_action` で囲む
     /// (囲まなくても、この呼び出し全体が 1 つのまとまりになる)。リージョンの状態は変えない。
     pub fn apply_replacements(&mut self, edits: &[(usize, usize, String)]) {
+        if !self.is_loaded() {
+            return;
+        }
         self.begin_user_action();
         for (s, e, r) in edits {
             self.edit(*s, *e, r);

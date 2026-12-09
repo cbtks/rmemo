@@ -15,15 +15,17 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use memo_core::editor::Editor;
+use memo_core::editor::{Editor, NOT_LOADED_MSG};
+use memo_core::location::{DocPath, RemoteLocation};
 use memo_core::osdep;
 use memo_core::preview::abspath;
+use memo_core::storage::{PlaceTab, RemoteLast};
 use memo_core::textio::{
     self, AUTO_ENCODINGS, DiskStamp, DiskState, REPLACEMENT, ReadError, TextEncoding,
 };
 
 use crate::app::{App, Link};
-use crate::dialogs::Choice;
+use crate::dialogs::{Choice, FileReq};
 
 /// 続きの処理。引数は、流れが成功したか (先へ進んでよいか)。
 pub type Done = Box<dyn FnOnce(&mut App, bool)>;
@@ -52,19 +54,37 @@ pub fn same_path(a: &Path, b: &Path) -> bool {
     resolve(a) == resolve(b)
 }
 
+/// 文書の場所の同一判定。ローカル同士だけ解決済みパスで比べ、リモートが絡めば false (元の `_same_path`)。
+/// リモートの同一判定は、サーバーでの実パスが要るので `App::find_remote_tab` が行う。
+pub fn same_doc_path(a: &DocPath, b: &DocPath) -> bool {
+    match (a, b) {
+        (DocPath::Local(a), DocPath::Local(b)) => same_path(a, b),
+        _ => false,
+    }
+}
+
 fn remove_quiet(p: &Path) {
     let _ = std::fs::remove_file(p);
 }
 
 /// CP932 として開いたときのエコー (開くときだけ。セッションの復元では出さない)。
 pub fn opened_as_cp932_message(path: &Path) -> String {
-    format!("Shift_JIS (CP932) として開きました: {}", path.display())
+    opened_as_cp932_text(&path.display().to_string())
+}
+
+/// `opened_as_cp932_message` の、場所の表示 (`display_full`) を受ける版。
+pub fn opened_as_cp932_text(name: &str) -> String {
+    format!("Shift_JIS (CP932) として開きました: {name}")
 }
 
 /// 保存の成功のエコー。`replaced` は Shift_JIS で表せずに置き換えた文字の数 (文字そのものは出さない)。
 /// `to_utf8` は、UTF-8 以外のタブを名前を付けて保存して UTF-8 に変わったとき真。
 pub fn saved_message(path: &Path, replaced: usize, to_utf8: bool) -> String {
-    let p = path.display();
+    saved_text(&path.display().to_string(), replaced, to_utf8)
+}
+
+/// `saved_message` の、場所の表示 (`display_full`) を受ける版。
+pub fn saved_text(p: &str, replaced: usize, to_utf8: bool) -> String {
     if to_utf8 {
         format!("UTF-8 で保存しました: {p}")
     } else if replaced > 0 {
@@ -93,14 +113,30 @@ pub fn suggest_name(title: &str, windows: bool) -> String {
     format!("{t}.txt")
 }
 
+/// `posixpath.dirname` (リモートの場所の親)。
+fn remote_dirname(p: &str) -> String {
+    match p.rfind('/') {
+        Some(0) | None => "/".to_string(),
+        Some(i) => p[..i].to_string(),
+    }
+}
+
 impl App {
     // ---- ダイアログの下請け ----
 
     /// ダイアログを出しているか。出している間は、キー、メニュー、マウスを受けない。
     pub fn modal_open(&self) -> bool {
-        self.ui
-            .upgrade()
-            .is_some_and(|ui| ui.get_dlg_visible() || ui.get_font_dlg_visible())
+        self.ui.upgrade().is_some_and(|ui| {
+            ui.get_dlg_visible()
+                || ui.get_font_dlg_visible()
+                || ui.get_secret_visible()
+                || ui.get_fd_visible()
+        })
+    }
+
+    /// 認証の入力のダイアログを出しているか (`RMEMO_DEBUG` のキーの記録を止める)。
+    pub fn secret_open(&self) -> bool {
+        self.ui.upgrade().is_some_and(|ui| ui.get_secret_visible())
     }
 
     fn link(&self) -> Link {
@@ -128,6 +164,16 @@ impl App {
         );
     }
 
+    /// タブの場所の表示用の文字列 (ローカルはパス、リモートは `display_full`)。
+    fn path_text(&self, idx: usize) -> String {
+        self.tabs[idx]
+            .ed
+            .path
+            .as_ref()
+            .map(DocPath::display_full)
+            .unwrap_or_default()
+    }
+
     fn error_dialog(&self, message: &str) {
         self.dialogs.error(message);
     }
@@ -152,10 +198,11 @@ impl App {
 
     /// ファイルを開く。すでに開いていればそのタブへ移り、空の無名タブは置き換える。開いたタブの番号を返す。
     pub fn open_path(&mut self, path: &Path) -> Option<u64> {
+        let want = DocPath::Local(path.to_path_buf());
         if let Some(i) = self
             .tabs
             .iter()
-            .position(|t| t.ed.path.as_deref().is_some_and(|p| same_path(p, path)))
+            .position(|t| t.ed.path.as_ref().is_some_and(|p| same_doc_path(p, &want)))
         {
             self.select_tab(i);
             return Some(self.tabs[i].id);
@@ -167,22 +214,9 @@ impl App {
                 return None;
             }
         };
-        let ed = Editor::from_file(path.to_path_buf(), &doc, stamp);
+        let ed = Editor::from_file(want, &doc, stamp);
         let cp932 = doc.encoding == TextEncoding::Cp932;
-        let id;
-        if self.ed().is_reusable_blank() {
-            // 空の無名タブは、その位置のまま置き換える
-            let idx = self.cur;
-            if let Some(p) = self.tabs[idx].ed.discard_untitled() {
-                remove_quiet(&p);
-            }
-            let t = self.make_tab(ed);
-            id = t.id;
-            self.tabs[idx] = t;
-            self.select_tab(idx);
-        } else {
-            id = self.add_tab(ed);
-        }
+        let id = self.install_opened(ed);
         if cp932 {
             self.set_echo(opened_as_cp932_message(path));
             self.refresh(false);
@@ -191,17 +225,70 @@ impl App {
         Some(id)
     }
 
-    /// 「開く」(C-x C-f)。
+    /// 開いた文書のタブを入れる。空の無名タブは、その位置のまま置き換える。タブの番号を返す。
+    pub(crate) fn install_opened(&mut self, ed: Editor) -> u64 {
+        if self.ed().is_reusable_blank() {
+            let idx = self.cur;
+            if let Some(p) = self.tabs[idx].ed.discard_untitled() {
+                remove_quiet(&p);
+            }
+            let t = self.make_tab(ed);
+            let id = t.id;
+            self.tabs[idx] = t;
+            self.select_tab(idx);
+            id
+        } else {
+            self.add_tab(ed)
+        }
+    }
+
+    /// 場所を開く。ローカルは `open_path`、リモートは `open_remote` (非同期。開いたタブは分からない)。
+    /// ローカルなら開いたタブの番号を返す。
+    pub fn open_location(&mut self, p: &DocPath) -> Option<u64> {
+        match p {
+            DocPath::Local(p) => self.open_path(p),
+            DocPath::Remote(loc) => {
+                self.open_remote(loc.clone(), None);
+                None
+            }
+        }
+    }
+
+    /// 「開く」(C-x C-f)。ファイルのダイアログは、最後の状態 (タブと場所) から始める。
     pub fn find_file(&mut self) {
         let link = self.link();
-        self.dialogs.clone().open_file(Box::new(move |p| {
-            if let Some(p) = p {
+        let req = self.file_req();
+        self.dialogs.clone().open_file(
+            req,
+            Box::new(move |p, last| {
                 link.post(Box::new(move |a| {
-                    a.open_path(&p);
-                    a.refresh(true);
+                    a.file_dialog_closed(last);
+                    if let Some(p) = p {
+                        a.open_location(&p);
+                        a.refresh(true);
+                    }
                 }));
-            }
-        }));
+            }),
+        );
+    }
+
+    /// ファイルのダイアログの要求の土台: 最後の状態、リモートの操作を頼む口、接続先の候補。
+    pub(crate) fn file_req(&self) -> FileReq {
+        FileReq {
+            last: self.remote_last.clone(),
+            link: Some(self.link.clone()),
+            hosts: self.remote.config_hosts(),
+            ..FileReq::default()
+        }
+    }
+
+    /// ファイルのダイアログが閉じた (決定も取り消しも)。最後の状態を覚え、セッションを保存する。
+    /// 本物のダイアログだけが `last` を渡す (元の版の `FileDialog._close`)。
+    pub(crate) fn file_dialog_closed(&mut self, last: Option<RemoteLast>) {
+        if let Some(l) = last {
+            self.remote_last = l.remembers().then_some(l);
+            self.save_session_now();
+        }
     }
 
     // ---- 外部の変更の検知・再読み込み ----
@@ -209,7 +296,9 @@ impl App {
     /// 名前のあるタブのディスク上の状態。判定しない (無名、記録なし、stat の失敗) ときは None。
     pub(crate) fn disk_state_of(&self, idx: usize) -> Option<DiskState> {
         let ed = &self.tabs[idx].ed;
-        let path = ed.path.as_ref()?;
+        let DocPath::Local(path) = ed.path.as_ref()? else {
+            return None; // リモートは stat に接続が要る (`check_state`、`remote_save`)
+        };
         let rec = ed.disk_stamp?;
         let cur = textio::disk_stamp(path).ok()?;
         Some(textio::disk_state(rec, cur))
@@ -232,8 +321,8 @@ impl App {
     }
 
     fn do_reload(&mut self, idx: usize) {
-        let Some(path) = self.tabs[idx].ed.path.clone() else {
-            return;
+        let Some(DocPath::Local(path)) = self.tabs[idx].ed.path.clone() else {
+            return; // リモートは `remote_reload`
         };
         match Self::read_file(&path) {
             Ok((doc, stamp)) => {
@@ -248,6 +337,9 @@ impl App {
     /// 表示中のタブを、ディスク上のファイルが変わっていれば読み直す (C-l / F5)。
     pub fn reload_tab(&mut self) {
         let idx = self.cur;
+        if matches!(self.tabs[idx].ed.path, Some(DocPath::Remote(_))) {
+            return self.remote_reload(idx); // stat と読み込みはワーカーで
+        }
         match self.disk_state_of(idx) {
             None | Some(DiskState::Same) => {}
             Some(DiskState::Missing) => self.vanished(idx, true),
@@ -257,10 +349,10 @@ impl App {
                     return;
                 }
                 let id = self.tabs[idx].id;
-                let detail = self.tabs[idx].ed.path.clone().unwrap_or_default();
+                let detail = self.path_text(idx);
                 self.ask(
                     RELOAD_CHANGED_MSG,
-                    &detail.display().to_string(),
+                    &detail,
                     &["破棄・再読み込み", "無視"],
                     1,
                     move |a, i| {
@@ -280,26 +372,40 @@ impl App {
 
     // ---- 保存 ----
 
-    /// タブ `id` を保存する。`path` があれば名前を付けて保存 (別のタブで開いているパスは断る)。
-    pub(crate) fn write_tab(&mut self, id: u64, path: Option<PathBuf>, done: Done) {
+    /// タブ `id` を保存する。`path` があれば名前を付けて保存 (別のタブで開いている場所は断る)。
+    /// リモートの場所への保存は `remote_save` (非同期)。
+    pub(crate) fn write_tab(&mut self, id: u64, path: Option<DocPath>, done: Done) {
         let Some(idx) = self.index_of(id) else {
             return done(self, false);
         };
-        if let Some(p) = &path
+        let remote_target = match &path {
+            Some(DocPath::Remote(loc)) => Some(loc.clone()),
+            _ => None,
+        };
+        if remote_target.is_some()
+            || (path.is_none() && matches!(self.tabs[idx].ed.path, Some(DocPath::Remote(_))))
+        {
+            return self.remote_save(id, remote_target, done, false, true);
+        }
+        let new_doc = path.clone();
+        if let Some(nd) = &new_doc
             && self
                 .tabs
                 .iter()
-                .any(|t| t.id != id && t.ed.path.as_deref().is_some_and(|q| same_path(q, p)))
+                .any(|t| t.id != id && t.ed.path.as_ref().is_some_and(|q| same_doc_path(q, nd)))
         {
-            self.error_dialog(&format!("既に別のタブで開いています: {}", p.display()));
+            self.error_dialog(&format!(
+                "既に別のタブで開いています: {}",
+                nd.display_full()
+            ));
             return done(self, false);
         }
         let ed = &self.tabs[idx].ed;
-        let Some(target) = path.clone().or_else(|| ed.path.clone()) else {
+        let Some(DocPath::Local(target)) = path.or_else(|| ed.path.clone()) else {
             return done(self, false);
         };
         // 上書きは今の文字コード、名前を付けて保存は UTF-8
-        let encoding = if path.is_none() {
+        let encoding = if new_doc.is_none() {
             ed.encoding
         } else {
             TextEncoding::Utf8
@@ -316,7 +422,7 @@ impl App {
         }
         let stamp = textio::disk_stamp(&target).ok().flatten();
         let ed = &mut self.tabs[idx].ed;
-        let orphan = ed.saved(path, stamp);
+        let orphan = ed.saved(new_doc, stamp);
         ed.encoding = encoding;
         if let Some(p) = orphan {
             remove_quiet(&p);
@@ -329,27 +435,83 @@ impl App {
 
     /// 名前を付けて保存 (ダイアログを出す)。
     pub(crate) fn write_file(&mut self, id: u64, done: Done) {
+        self.write_file_at(id, None, done)
+    }
+
+    /// 名前を付けて保存。`start_tab` はダイアログの初めのタブ (保存の失敗の「ローカルに名前を付けて保存」は
+    /// ローカル)。None なら、名前のあるタブはそのファイルのある側、無名のタブは最後の状態。
+    pub(crate) fn write_file_at(&mut self, id: u64, start_tab: Option<PlaceTab>, done: Done) {
         let Some(idx) = self.index_of(id) else {
             return done(self, false);
         };
         let ed = &self.tabs[idx].ed;
-        let (initial, dir) = match &ed.path {
-            Some(p) => (
+        if !ed.is_loaded() {
+            self.set_echo(NOT_LOADED_MSG);
+            return done(self, false);
+        }
+        // 初めの状態 (元の `Dialogs.save_file`): start_tab があればそのタブ。無ければ、名前のあるタブは
+        // そのファイルのある側 (リモートなら親のディレクトリ)、無名のタブは最後の状態
+        let (initial, mut dir, mut tab, mut remote) = match &ed.path {
+            Some(DocPath::Local(p)) => (
                 p.file_name()
                     .map(|n| n.to_string_lossy().into_owned())
                     .unwrap_or_default(),
                 p.parent().map(Path::to_path_buf),
+                None,
+                None,
             ),
-            None => (suggest_name(&ed.title(), cfg!(windows)), None),
+            Some(p @ DocPath::Remote(l)) => (
+                p.file_name(),
+                None,
+                None,
+                RemoteLocation::new(
+                    l.user.clone(),
+                    l.host.clone(),
+                    l.port,
+                    &remote_dirname(&l.path),
+                )
+                .ok(),
+            ),
+            None => (suggest_name(&ed.title(), cfg!(windows)), None, None, None),
         };
+        match &ed.path {
+            Some(DocPath::Local(_)) => {
+                remote = None;
+                if matches!(start_tab, None | Some(PlaceTab::Local)) {
+                    tab = Some(PlaceTab::Local);
+                } else {
+                    dir = None;
+                }
+            }
+            Some(DocPath::Remote(_)) => {
+                if matches!(start_tab, None | Some(PlaceTab::Remote)) {
+                    tab = Some(PlaceTab::Remote);
+                } else {
+                    remote = None;
+                }
+            }
+            None => {}
+        }
+        if start_tab.is_some() {
+            tab = start_tab;
+        }
         let link = self.link();
+        let req = FileReq {
+            name: initial,
+            start_tab: tab,
+            start_dir: dir,
+            start_remote: remote,
+            ..self.file_req()
+        };
         self.dialogs.clone().save_file(
-            &initial,
-            dir.as_deref(),
-            Box::new(move |p| {
-                link.post(Box::new(move |a| match p {
-                    Some(p) => a.write_tab(id, Some(p), done),
-                    None => done(a, false),
+            req,
+            Box::new(move |p, last| {
+                link.post(Box::new(move |a| {
+                    a.file_dialog_closed(last);
+                    match p {
+                        Some(p) => a.write_tab(id, Some(p), done),
+                        None => done(a, false),
+                    }
                 }));
             }),
         );
@@ -362,8 +524,15 @@ impl App {
         let Some(idx) = self.index_of(id) else {
             return done(self, false);
         };
-        if self.tabs[idx].ed.path.is_none() {
-            return self.write_file(id, done);
+        if !self.tabs[idx].ed.is_loaded() {
+            self.set_echo(NOT_LOADED_MSG);
+            return done(self, false);
+        }
+        match self.tabs[idx].ed.path {
+            None => return self.write_file(id, done),
+            // 保存の直前の確認は、書く操作の中 (ワーカーの stat) で行う
+            Some(DocPath::Remote(_)) => return self.remote_save(id, None, done, quitting, true),
+            Some(DocPath::Local(_)) => {}
         }
         match self.disk_state_of(idx) {
             Some(DiskState::Missing) => {
@@ -371,10 +540,10 @@ impl App {
                 done(self, quitting);
             }
             Some(DiskState::Changed) => {
-                let detail = self.tabs[idx].ed.path.clone().unwrap_or_default();
+                let detail = self.path_text(idx);
                 self.ask(
                     SAVE_CHANGED_MSG,
-                    &detail.display().to_string(),
+                    &detail,
                     &["上書き保存", "キャンセル"],
                     1,
                     move |a, i| {
@@ -411,10 +580,10 @@ impl App {
         let Some(idx) = self.index_of(id) else {
             return cb(self, false);
         };
-        let detail = self.tabs[idx].ed.path.clone().unwrap_or_default();
+        let detail = self.path_text(idx);
         self.ask(
             "変更を保存しますか?",
-            &detail.display().to_string(),
+            &detail,
             &["保存", "保存しない", "キャンセル"],
             2,
             move |a, i| match i {
@@ -519,7 +688,7 @@ impl App {
     }
 
     /// 変更のある名前付きタブを順に確認する。`finish(true)` で全部済み、`finish(false)` で中止。
-    fn confirm_quit(&mut self, finish: Done) {
+    pub(crate) fn confirm_quit(&mut self, finish: Done) {
         let pending: Vec<u64> = self
             .tabs
             .iter()
@@ -537,6 +706,32 @@ impl App {
             return self.quit_step(pending, i + 1, finish);
         };
         self.select_tab(idx);
+        if matches!(self.tabs[idx].ed.path, Some(DocPath::Remote(_))) {
+            // stat はワーカーで。結果を受けて先へ進む。失敗などの None は「同じ」と扱う
+            return self.check_state(
+                id,
+                Box::new(move |a, state| {
+                    let Some(idx) = a.index_of(id) else {
+                        return a.quit_step(pending, i + 1, finish);
+                    };
+                    if state == Some(DiskState::Missing) {
+                        a.vanished(idx, false);
+                        return a.quit_step(pending, i + 1, finish);
+                    }
+                    a.ask_named(
+                        id,
+                        Box::new(move |a, ok| {
+                            if ok {
+                                a.quit_step(pending, i + 1, finish);
+                            } else {
+                                finish(a, false);
+                            }
+                        }),
+                        true,
+                    );
+                }),
+            );
+        }
         if self.disk_state_of(idx) == Some(DiskState::Missing) {
             // 無名タブとして次の起動で戻る
             self.vanished(idx, false);
@@ -575,6 +770,7 @@ impl App {
     /// 確認が済んだ後で、アプリを終わらせる。
     fn finish_quit(&mut self) {
         use slint::ComponentHandle;
+        self.remote.close();
         if let Some(h) = self.help.take() {
             let _ = h.hide();
         }

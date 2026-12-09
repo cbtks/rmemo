@@ -166,6 +166,9 @@ impl Editor {
 
     /// 1 まとまり元に戻す。戻すものが無ければ false。リージョンの状態は変えない。
     pub fn undo(&mut self) -> bool {
+        if !self.is_loaded() {
+            return false;
+        }
         self.close_group();
         let Some(g) = self.history.undo.pop() else {
             return false;
@@ -182,6 +185,9 @@ impl Editor {
 
     /// 1 まとまりやり直す。無ければ false。
     pub fn redo(&mut self) -> bool {
+        if !self.is_loaded() {
+            return false;
+        }
         self.close_group();
         let Some(g) = self.history.redo.pop() else {
             return false;

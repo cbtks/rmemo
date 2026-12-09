@@ -8,10 +8,13 @@
 //!   - 全体が壊れている (JSON でない、UTF-8 でない、`tabs` が配列でない、`tabs` の要素がオブジェクトでない、
 //!     `active` が整数でない、`window` がオブジェクトでない) ときは `session.json.bak` に退避して既定値を使う。
 //!   - それ以外は、キーごとに型を確かめ、不正なら既定値にする。`zoom` は -5..=20 に丸める。
-//!   - 知らないキーは捨てる。Windows 版 Python が書く `remote_last` など remote-ssh 用のキーも、
-//!     範囲外 (issue #2) なので読み込まず、次に保存したときに消える。
+//!   - 知らないキーは捨てる。
+//!   - `remote_last` (ファイルのダイアログが最後に使った場所。`RemoteLast`) は Python 版と同じ形で読み書きする。
+//!     何も覚えていなければ書かない。ホストが空なら dir は空、`/` で始まらない dir は無視、不正な `tab` は
+//!     `local`。古い形 (`{host, dir}` だけ) も読める。
 //!   - `tabs` の `path` が文字列でない要素は捨てる。remote-ssh のタブ (`/ssh:host:/path` のような文字列) は
-//!     ふつうの `path` として保持する。ファイルとして開けないので、復元の段階 (UI 側) で失敗として扱われる。
+//!     ふつうの `path` として保持する。`DocPath::parse` で場所にするのは復元の段階 (UI 側) で、
+//!     不正な書き方はそこで失敗として扱われる。
 //! - 無名メモの名前は `memo-YYYYMMDD-HHMMSS.txt`。ローカル時刻は呼び出し側 (UI) が `LocalTime` で渡す。
 
 use std::fs;
@@ -106,6 +109,78 @@ pub struct TabEntry {
     pub cursor: usize,
 }
 
+/// ファイルのダイアログの、最後に使ったタブ。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PlaceTab {
+    #[default]
+    Local,
+    Remote,
+}
+
+impl PlaceTab {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            PlaceTab::Local => "local",
+            PlaceTab::Remote => "remote",
+        }
+    }
+
+    /// 不正な名前は `Local`。
+    pub fn normalize(value: &str) -> PlaceTab {
+        match value {
+            "remote" => PlaceTab::Remote,
+            _ => PlaceTab::Local,
+        }
+    }
+}
+
+/// session.json の `remote_last`: ファイルのダイアログが最後に開いていた場所 (元の `LastPlace`)。
+/// 何も覚えていなければ `Session.remote_last` は None で、キーも書かない。
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct RemoteLast {
+    /// 接続先の欄の値 (`[user@]host[#port]`)。
+    pub host: Option<String>,
+    /// リモートの場所 (`/` で始まる)。`host` が無ければ None。
+    pub dir: Option<String>,
+    pub tab: PlaceTab,
+    /// ローカルの場所。
+    pub local_dir: Option<String>,
+}
+
+impl RemoteLast {
+    /// 何か覚えているか (元の `remembers`)。
+    pub fn remembers(&self) -> bool {
+        self.host.is_some() || self.local_dir.is_some() || self.tab != PlaceTab::Local
+    }
+
+    /// session.json の値から読む (元の `LastPlace.load`)。オブジェクトでなければ None。
+    /// 何も覚えていない内容も `Some` で返す (`Session` に入れるときに捨てる)。
+    pub fn from_value(v: &Value) -> Option<RemoteLast> {
+        let o = v.as_object()?;
+        let nonempty = |k: &str| {
+            o.get(k)
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+        };
+        let host = nonempty("host");
+        let dir = if host.is_some() {
+            nonempty("dir").filter(|d| d.starts_with('/'))
+        } else {
+            None
+        };
+        Some(RemoteLast {
+            host,
+            dir,
+            tab: o
+                .get("tab")
+                .and_then(Value::as_str)
+                .map_or(PlaceTab::Local, PlaceTab::normalize),
+            local_dir: nonempty("local_dir"),
+        })
+    }
+}
+
 /// session.json の内容 (正規化済み)。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Session {
@@ -120,6 +195,8 @@ pub struct Session {
     pub preview_line_numbers: bool,
     pub appearance: Appearance,
     pub keyscheme: Scheme,
+    /// ファイルのダイアログの最後の場所。何も覚えていなければ None (キーも書かない)。
+    pub remote_last: Option<RemoteLast>,
 }
 
 impl Session {
@@ -137,6 +214,7 @@ impl Session {
             preview_line_numbers: true,
             appearance: Appearance::System,
             keyscheme: Scheme::DEFAULT,
+            remote_last: None,
         }
     }
 
@@ -154,6 +232,13 @@ impl Session {
             height: u32,
         }
         #[derive(Serialize)]
+        struct Last<'a> {
+            host: &'a str,
+            dir: &'a str,
+            tab: &'a str,
+            local_dir: &'a str,
+        }
+        #[derive(Serialize)]
         struct Out<'a> {
             version: u32,
             tabs: Vec<Tab<'a>>,
@@ -166,6 +251,8 @@ impl Session {
             preview_line_numbers: bool,
             appearance: &'a str,
             keyscheme: &'a str,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            remote_last: Option<Last<'a>>,
         }
         let out = Out {
             version: 1,
@@ -190,6 +277,20 @@ impl Session {
             preview_line_numbers: self.preview_line_numbers,
             appearance: self.appearance.as_str(),
             keyscheme: self.keyscheme.as_str(),
+            remote_last: self
+                .remote_last
+                .as_ref()
+                .filter(|l| l.remembers())
+                .map(|l| Last {
+                    host: l.host.as_deref().unwrap_or(""),
+                    dir: if l.host.is_some() {
+                        l.dir.as_deref().unwrap_or("")
+                    } else {
+                        ""
+                    },
+                    tab: l.tab.as_str(),
+                    local_dir: l.local_dir.as_deref().unwrap_or(""),
+                }),
         };
         serde_json::to_vec_pretty(&out).expect("session は常にシリアライズできる")
     }
@@ -271,6 +372,10 @@ impl Session {
             .get("keyscheme")
             .and_then(Value::as_str)
             .map_or(Scheme::DEFAULT, keymap::normalize_scheme);
+        s.remote_last = obj
+            .get("remote_last")
+            .and_then(RemoteLast::from_value)
+            .filter(RemoteLast::remembers);
         Some(s)
     }
 }
@@ -830,9 +935,9 @@ mod tests {
         assert_eq!(String::from_utf8(d.to_json()).unwrap(), text);
     }
 
-    /// Windows 版 Python がリモートのタブと remote_last を書いたセッション。
+    /// Windows 版 Python がリモートのタブと remote_last を書いたセッション (古い形の remote_last)。
     #[test]
-    fn windows_python_remote_session_does_not_crash() {
+    fn windows_python_remote_session_old_remote_last() {
         let (_t, s) = setup();
         write_session(
             &s,
@@ -844,19 +949,122 @@ mod tests {
                 "wrap": false, "zoom": 0, "font": "BIZ UDゴシック",
                 "preview_html": "safe", "preview_line_numbers": true,
                 "appearance": "system", "keyscheme": "emacs",
-                "remote_last": {"host": "host", "path": "/etc"},
+                "remote_last": {"host": "host", "dir": "/etc"},
             }),
         );
         let d = s.load_session().unwrap();
         assert_eq!(d.tabs.len(), 2);
         assert_eq!(d.tabs[0].path, "/ssh:host:/etc/hosts");
         assert_eq!(d.font, "BIZ UDゴシック");
+        assert_eq!(
+            d.remote_last,
+            Some(RemoteLast {
+                host: Some("host".into()),
+                dir: Some("/etc".into()),
+                tab: PlaceTab::Local,
+                local_dir: None,
+            })
+        );
+        s.save_session(&d).unwrap();
+        let back: Value = serde_json::from_slice(&fs::read(s.session_path()).unwrap()).unwrap();
+        assert_eq!(
+            back["remote_last"],
+            json!({"host": "host", "dir": "/etc", "tab": "local", "local_dir": ""})
+        );
+    }
+
+    #[test]
+    fn remote_last_roundtrip() {
+        let (_t, s) = setup();
+        let mut d = Session::empty(Os::Linux);
+        d.remote_last = Some(RemoteLast {
+            host: Some("me@host#2222".into()),
+            dir: Some("/home/me".into()),
+            tab: PlaceTab::Remote,
+            local_dir: Some("/tmp/日本".into()),
+        });
+        s.save_session(&d).unwrap();
+        assert_eq!(s.load_session().unwrap(), d);
+        // 何も覚えていなければキーを書かない
+        d.remote_last = Some(RemoteLast::default());
         s.save_session(&d).unwrap();
         assert!(
             !fs::read_to_string(s.session_path())
                 .unwrap()
                 .contains("remote_last")
         );
+        assert_eq!(s.load_session().unwrap().remote_last, None);
+        d.remote_last = None;
+        s.save_session(&d).unwrap();
+        assert!(
+            !fs::read_to_string(s.session_path())
+                .unwrap()
+                .contains("remote_last")
+        );
+    }
+
+    /// Python 版が書いた session.json (remote_last を含む) を読んで書き戻すと同じ本文になる。
+    #[test]
+    fn python_session_with_remote_last_roundtrips() {
+        let (_t, s) = setup();
+        let text = "{
+  \"version\": 1,
+  \"tabs\": [
+    {
+      \"path\": \"/ssh:me@host#2222:/home/me/a.txt\",
+      \"untitled\": false,
+      \"cursor\": 5
+    }
+  ],
+  \"active\": 0,
+  \"window\": {
+    \"width\": 800,
+    \"height\": 600
+  },
+  \"wrap\": false,
+  \"zoom\": 0,
+  \"font\": \"BIZ UDゴシック\",
+  \"preview_html\": \"safe\",
+  \"preview_line_numbers\": true,
+  \"appearance\": \"system\",
+  \"keyscheme\": \"emacs\",
+  \"remote_last\": {
+    \"host\": \"me@host#2222\",
+    \"dir\": \"/home/me\",
+    \"tab\": \"remote\",
+    \"local_dir\": \"/tmp\"
+  }
+}";
+        fs::write(s.session_path(), text).unwrap();
+        let d = s.load_session().unwrap();
+        assert_eq!(d.remote_last.as_ref().unwrap().tab, PlaceTab::Remote);
+        assert_eq!(String::from_utf8(d.to_json()).unwrap(), text);
+    }
+
+    #[test]
+    fn remote_last_parse_rules() {
+        let parse = |v: Value| RemoteLast::from_value(&v);
+        // host が空なら dir も覚えない
+        let l = parse(json!({"host": "", "dir": "/x", "tab": "remote", "local_dir": ""})).unwrap();
+        assert_eq!((l.host, l.dir, l.tab), (None, None, PlaceTab::Remote));
+        // 不正な tab は local。/ で始まらない dir は無視
+        let l = parse(json!({"host": "h", "dir": "x", "tab": "bogus", "local_dir": "/l"})).unwrap();
+        assert_eq!(l.host.as_deref(), Some("h"));
+        assert_eq!(l.dir, None);
+        assert_eq!(l.tab, PlaceTab::Local);
+        assert_eq!(l.local_dir.as_deref(), Some("/l"));
+        // 型が違うものは無いものとして扱う
+        let l = parse(json!({"host": 1, "dir": 2, "tab": 3, "local_dir": 4})).unwrap();
+        assert!(!l.remembers());
+        assert_eq!(parse(json!([])), None);
+        // 覚えていなければ Session では None
+        let (_t, s) = setup();
+        for v in [json!({}), json!("x"), json!({"host": "", "tab": "local"})] {
+            let mut j = empty_json();
+            j.insert("remote_last".into(), v);
+            write_session(&s, &Value::Object(j));
+            assert_eq!(s.load_session().unwrap().remote_last, None);
+        }
     }
 
     #[test]

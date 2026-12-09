@@ -22,6 +22,7 @@ use std::time::Duration;
 
 use chrono::{Datelike, Timelike};
 use memo_core::editor::{AutosavePlan, Editor};
+use memo_core::location::DocPath;
 use memo_core::osdep;
 use memo_core::storage::{LocalTime, Session, TabEntry};
 use memo_core::textio::{self, Newline, ReadError, TextEncoding, UTF8_ONLY};
@@ -175,18 +176,18 @@ impl App {
                 active = entries.len();
             }
             entries.push(TabEntry {
-                path: ed
-                    .path
-                    .as_ref()
-                    .or(ed.untitled_path.as_ref())
-                    .map(|p| p.to_string_lossy().into_owned())
-                    .unwrap_or_default(),
+                path: match (&ed.path, &ed.untitled_path) {
+                    (Some(p), _) => p.to_string(),
+                    (None, Some(p)) => p.to_string_lossy().into_owned(),
+                    (None, None) => String::new(),
+                },
                 untitled: ed.path.is_none(),
-                cursor: ed.cursor(),
+                cursor: ed.session_cursor(),
             });
         }
         let (width, height) = self.window_size();
         Session {
+            remote_last: self.remote_last.clone(),
             tabs: entries,
             active,
             width,
@@ -230,6 +231,9 @@ impl App {
         let msgs = self.restore_inner();
         self.session_ready = true;
         self.save_session_now();
+        // 起動時に表示される未読み込みのリモートのタブは、ここで読み込みを始める (元の版の
+        // `window.py` の `restore_session` と同じ。接続するのは表示するタブだけ)
+        self.ensure_current_loaded();
         msgs
     }
 
@@ -250,6 +254,7 @@ impl App {
             }
         }
         // 設定 (初めの空のタブがあるうちに反映する。タブは後で入れ替える)
+        self.remote_last = data.remote_last.clone();
         self.set_wrap(data.wrap);
         self.set_zoom(data.zoom);
         self.set_font(&data.font);
@@ -260,6 +265,7 @@ impl App {
 
         let before: Vec<u64> = self.tabs.iter().map(|t| t.id).collect();
         let mut seen: Vec<PathBuf> = Vec::new(); // 復元済みのファイルの解決済みパス
+        let mut seen_remote: Vec<String> = Vec::new(); // 復元済みのリモートの場所 (文字列)
         let mut by_entry: Vec<Option<u64>> = vec![None; data.tabs.len()];
         let mdir = self
             .storage
@@ -268,6 +274,31 @@ impl App {
             .unwrap_or_else(|_| resolve(self.storage.dir()));
 
         for (idx, e) in data.tabs.iter().enumerate() {
+            if !e.untitled && e.path.starts_with("/ssh:") {
+                // リモートのタブは接続せず「未読み込み」で作る。最初に表示したときに読み込む
+                let loc = match DocPath::parse(&e.path) {
+                    Ok(DocPath::Remote(l)) => l,
+                    Ok(_) => continue,
+                    Err(ex) => {
+                        msgs.push(format!(
+                            "場所が不正なため復元しませんでした: {}: {ex}",
+                            e.path
+                        ));
+                        continue;
+                    }
+                };
+                let key = loc.to_string();
+                if seen_remote.contains(&key) {
+                    continue;
+                }
+                seen_remote.push(key);
+                let mut ed = Editor::unloaded_remote(loc);
+                ed.set_cursor_offset(e.cursor);
+                let t = self.make_tab(ed);
+                by_entry[idx] = Some(t.id);
+                self.tabs.push(t);
+                continue;
+            }
             let p = PathBuf::from(&e.path);
             let rp = resolve(&p);
             if seen.contains(&rp) {
@@ -293,7 +324,7 @@ impl App {
                 // 読む前にディスクの状態を取る
                 let stamp = textio::disk_stamp(&p).ok().flatten();
                 match textio::read_text(&p, textio::AUTO_ENCODINGS) {
-                    Ok(doc) => Editor::from_file(p.clone(), &doc, stamp),
+                    Ok(doc) => Editor::from_file(DocPath::Local(p.clone()), &doc, stamp),
                     Err(ReadError::Decode(d)) => {
                         msgs.push(d.to_string());
                         continue;
