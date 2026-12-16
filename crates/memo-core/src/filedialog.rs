@@ -308,8 +308,8 @@ impl FileDialog {
             &self.rshown
         }
     }
-    /// 一覧の表示用の文字列 (根でなければ先頭は `..`。ディレクトリは末尾に区切りの文字。`..` は付けない)。
-    /// リモートは `/`。
+    /// 一覧の表示用の文字列。ディレクトリは末尾に区切りの文字を付ける (リモートは `/`)。
+    /// 先頭の `..` (根では無い) には、区切りを付けない。
     pub fn display_rows(&self) -> Vec<String> {
         let sep = if self.tab == PlaceTab::Local {
             if self.os == Os::Windows { '\\' } else { '/' }
