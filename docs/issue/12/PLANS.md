@@ -274,7 +274,7 @@ S2 で測った結果 (Windows 11 10.0.26300、開発者モードでの登録):
   - テスト (Linux でも動く形): ファミリ名あり / なし × `RMEMO_DIR` あり / なし × Windows / Linux での 3 つの場所、別のパッケージのファミリ名を無視、二重起動の宛先がパッケージ版と自分でビルドした版で違うこと。振り替えの判定の表 (大文字小文字の違い、`\\?\`、普通の場所、自分の `LocalCache` への意図した保存、別のパッケージの `LocalCache`、パッケージ版でないとき)。
 - 完了条件: `cargo test -p memo-core osdep`、`cargo test -p memo-core instance`、`cargo test -p memo-core textio`、`cargo test -p rmemo preview`、fmt、clippy が通る。コミットする (`パッケージ (MSIX) として動くときの場所に対応 (#12)`)。
 
-### S7. マニフェスト、画像、作成のスクリプト  [~] 実行中
+### S7. マニフェスト、画像、作成のスクリプト  [x] 完了
 - 担当: general-purpose
 - 依存: S5、S6
 - 対象: `packaging/msix/` (新規: `Package.appxmanifest`、`Assets/`、`package.ps1`、`about.toml`、`about.hbs`)
@@ -289,7 +289,7 @@ S2 で測った結果 (Windows 11 10.0.26300、開発者モードでの登録):
   - 中に `xmemo.exe`、`LICENSE`、`THIRD-PARTY-NOTICES.txt`、`COPYRIGHT-library.html` がある。
   - コミットする (`MSIX のマニフェストと作成のスクリプトを追加 (#12)`)。
 
-### S8. CI で MSIX を作る  [ ] 未着手
+### S8. CI で MSIX を作る  [~] 実行中
 - 担当: general-purpose
 - 依存: S7
 - 対象: `.github/workflows/ci.yml`
@@ -396,6 +396,8 @@ S2 で測った結果 (Windows 11 10.0.26300、開発者モードでの登録):
 - 2026-12-17 S5: exe のアイコンと版の情報 (1.0.0、xmemo) を確かめた。見出しのアイコンも出る。exe は `VCRUNTIME140.dll` を要らなくなった。rmemo の 324 件が PASS。Makefile と CI の変更は Ubuntu の CI で確かめる。
 - 2026-12-17 別件を発見: 開発機 (Intel UHD Graphics、ドライバー 32.0.101.7088) で、ウィンドウの中が白いまま描画されない。OpenGL (femtovg) の既定の描画で毎回起き、`SLINT_BACKEND=winit-software` では出ない。今回の変更の前のビルド (2026-12-16 23:40 の `rmemo.exe`) でも 3 回とも起きるので、この issue の変更が原因ではない。大きさを変えても直らない。エクスプローラーから起動しても同じ。`error.log` には何も出ない。rviewer の #4 に似る。扱いは利用者に確認する。
 - 2026-12-17 S6: パッケージ版のデータ、`mermaid.min.js`、プレビューの場所と、振り替えられた保存の知らせを実装した。知らせは、ステータスバーで後ろが切れても要点が残るように「別の場所に保存してください。」から始める。`RMEMO_DIR` が効くのはデータの場所だけで、今までと同じ。限界: 閉じる、終了の途中の保存では知らせを読めない。`%LOCALAPPDATA%` が短い名前やリンクのときは検出できない。全件のテストと clippy が通った。実際の動きは S9 で確かめる。
+- 2026-12-17 白い画面の件: 利用者が同じ `xmemo.exe` を 08:24 に起動し、正常に表示された。その直後に、前と同じ手順でも 3 回とも正常だった (変更前の `rmemo.exe` を含む)。exe、ドライバー、起動の方法は変わっていないので、夜中 (1 時過ぎ) の PC の一時的な状態によると見る。利用者が離席中で画面が消えていた可能性があるが、確かめていない。公開を止める理由とはせず、計画を続ける。rviewer の #4 (黒い、操作できない、1 度だけ) とは症状が違い、同じ原因かは分からない。起票するかは S15 で確認する。
+- 2026-12-17 S7: `package.ps1` で `target/dist/xmemo_1.0.0.0_x64.msix` (約 11 MB) ができた。Identity、関連付け、MinVersion、同梱のファイルを確かめた。1 回目は 0BSD の依存 (`recvmsg`、`doctest-file`) で失敗したので、条件を読んで `about.toml` に足した。ライセンス文を読み取れない crate (libm、dpi、chrono) は配布元の全文を入れ、文が無い crate は著作権者を `about.hbs` に書いた。登録しての起動は S9 で確かめる。
 
 ## 改訂履歴
 

@@ -1,0 +1,55 @@
+# 依存ライブラリのライセンスの一覧 (THIRD-PARTY-NOTICES.txt) を作る cargo-about の設定。package.ps1 が使う。
+# accepted は、選べるときに先のものを使う。ここに無いライセンスの依存が増えると、package.ps1 が失敗する。
+# そのときは条件を読んで、配ってよいものだけを足す。
+accepted = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-3-Clause",
+    "BSD-2-Clause",
+    "ISC",
+    "0BSD",
+    "Zlib",
+    "BSL-1.0",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "LicenseRef-Slint-Royalty-free-2.0",
+]
+targets = ["x86_64-pc-windows-msvc"]
+# exe に入らないもの
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+# rmemo と memo-core 自身 (LICENSE を別に入れる)
+private = { ignore = true }
+
+# COPYING という名前は cargo-about が見つけない。cmark などの表示も含むので、全文を入れる。
+# comrak を上げて「checksum」の警告が出たら、COPYING を読み直して値を直す。
+[comrak.clarify]
+license = "BSD-2-Clause"
+[[comrak.clarify.files]]
+path = "COPYING"
+checksum = "27293e2353ce5d83e07331ffc423051908b062787d148193b8927d50d9873bd5"
+
+# 次の 3 つは、cargo-about が著作権表示を読み取れないので、配布元のファイルの全文を入れる。
+# libm と dpi の表示には、元になった musl などの著作権も入っている。版を上げて警告が出たら、読み直して値を直す。
+[libm.clarify]
+license = "MIT"
+[[libm.clarify.files]]
+path = "LICENSE.txt"
+checksum = "3823dda7cf046602f4b4e77ec8e227863dc4736037cc85bb33d9f19febe16bb7"
+
+[dpi.clarify]
+license = "Apache-2.0 AND MIT"
+[[dpi.clarify.files]]
+path = "LICENSE"
+license = "Apache-2.0"
+checksum = "6dc0e068dcf3a5bc8e054205b85b7720e1d49265bbc64bf515d2cf79197df69a"
+[[dpi.clarify.files]]
+path = "LICENSE-LIBM-MIT"
+license = "MIT"
+checksum = "9eff396a99bafd208e7126602420d6864f6066c08b84485a5b032320a9c01997"
+
+[chrono.clarify]
+license = "MIT"
+[[chrono.clarify.files]]
+path = "LICENSE.txt"
+checksum = "946c9835d8034d24404f8cfec5f4654cee5dad17e944afc3d06d742cf2882831"
