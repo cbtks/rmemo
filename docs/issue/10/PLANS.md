@@ -133,7 +133,7 @@ SVG は自作する (外部の素材を使わないので、ライセンスの�
   - テスト (rmemo): `remote_parent_of_root_is_root` を `remote_root_has_no_parent_row` に変える。サーバーの `/` を開くと `rows()` に `..` が無く、行を開いて下へ移ると先頭に `..` が出て、それを開くと `/` に戻ることを確かめる。
 - 完了条件: `cargo test -p memo-core localfs`、`cargo test -p memo-core filedialog`、`cargo test -p rmemo tests_filedialog`、`make lint` が通る。コミットする (`ファイルのダイアログの根では .. を出さない (#10)`)。
 
-### S3. アイコンを出す (rmemo と配色)  [~] 実行中
+### S3. アイコンを出す (rmemo と配色)  [x] 完了
 - 担当: general-purpose
 - 依存: S2
 - 対象: `crates/rmemo/ui/icons/folder.svg` と `file.svg` (新規)、`ui/globals.slint`、`ui/filedialog.slint`、`ui/main.slint`、`crates/rmemo/src/filedialog.rs`、`src/app.rs` (`fill_pal`)、`src/main.rs` (型の公開が要る場合)、`src/tests_filedialog.rs`、`crates/memo-core/src/theme.rs`
@@ -155,7 +155,7 @@ SVG は自作する (外部の素材を使わないので、ライセンスの�
     - `double_click_on_a_local_row_...` と `double_click_on_a_remote_row_...` が変更なしで PASS する (モデルを触らない動きの確認)。
 - 完了条件: `cargo test -p rmemo tests_filedialog`、`cargo test -p memo-core theme`、`make lint` が通る。コミットする (`ファイルのダイアログの一覧にアイコンを出す (#10)`)。
 
-### S4. 見た目の確認  [ ] 未着手
+### S4. 見た目の確認  [~] 実行中
 - 担当: メイン
 - 依存: S3
 - 作業:
@@ -223,6 +223,7 @@ SVG は自作する (外部の素材を使わないので、ライセンスの�
 
 - 2026-12-16 S1: `main` (161e005) から `feature/issue10-filedialog-icons` を作った。
 - 2026-12-16 S2: `localfs::is_root` を足し、根では `..` の行を作らないようにした (元の memo との違い。元の版は根でも出す)。memo-core の localfs 28 件と filedialog 56 件、rmemo の tests_filedialog 56 件が PASS。`make lint` と windows-gnu の clippy も警告なし。
+- 2026-12-16 S3: 自作の SVG 2 つを `colorize` で描き、行の型を `FileRow` にした (元の memo との違い。元の版は名前だけ)。tests_filedialog 58 件 (ダブルクリックの 2 件は変更なし) と theme 6 件が PASS。`make lint` と windows-gnu の clippy も警告なし。見た目は S4 で確かめる。
 
 ## 改訂履歴
 

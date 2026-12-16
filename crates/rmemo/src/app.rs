@@ -291,6 +291,8 @@ pub(crate) fn fill_pal(g: &Pal<'_>, p: &Palette) {
     g.set_hit_bg(rgb(p.search_hit_bg));
     g.set_pre_bg(rgb(p.preedit_bg));
     g.set_clause_bg(rgb(p.clause_bg));
+    g.set_icon_dir(rgb(p.icon_dir));
+    g.set_icon_file(rgb(p.icon_file));
 }
 
 fn rgb(c: Rgb) -> slint::Color {

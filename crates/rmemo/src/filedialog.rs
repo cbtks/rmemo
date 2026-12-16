@@ -32,10 +32,10 @@ use memo_core::remote::{self, RemoteError};
 use memo_core::storage::PlaceTab;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
 
-use crate::MainWindow;
 use crate::app::{App, Link};
 use crate::dialogs::{Choice, ChoiceCb, FileCb, FileReq};
 use crate::remote_ui::{Sink, unpack};
+use crate::{FileRow, MainWindow};
 
 /// 確認を出す関数 (`SlintDialogs` の `choose` と同じ。出す順は待たせる)。
 pub type Confirm = Rc<dyn Fn(Choice, ChoiceCb)>;
@@ -52,7 +52,7 @@ struct Ctl {
     cb: Option<FileCb>,
     /// 一覧で選んでいる行。
     sel: Option<usize>,
-    rows: Rc<VecModel<SharedString>>,
+    rows: Rc<VecModel<FileRow>>,
     drives: Rc<VecModel<SharedString>>,
     hosts: Rc<VecModel<SharedString>>,
     /// `App` を後から動かす手がかり (リモートの操作に使う)。
@@ -70,7 +70,7 @@ pub struct FileHost {
 
 /// 中身が違うときだけ `model` を置き換える。置き換えると行の部品が作り直され、クリックの途中の状態
 /// (ダブルクリックの 1 回目) が消えるので、変わらない一覧は触らない。
-fn set_if_changed(model: &VecModel<SharedString>, new: Vec<SharedString>) {
+fn set_if_changed<T: Clone + PartialEq + 'static>(model: &VecModel<T>, new: Vec<T>) {
     let same = model.row_count() == new.len()
         && new
             .iter()
@@ -225,8 +225,12 @@ impl FileHost {
             &c.rows,
             d.display_rows()
                 .iter()
-                .map(|s| s.as_str().into())
-                .collect::<Vec<SharedString>>(),
+                .zip(d.shown())
+                .map(|(s, (_, is_dir))| FileRow {
+                    text: s.as_str().into(),
+                    is_dir: *is_dir,
+                })
+                .collect::<Vec<FileRow>>(),
         );
         ui.set_fd_sel(c.sel.map_or(-1, |i| i as i32));
         ui.set_fd_name(d.name().into());
