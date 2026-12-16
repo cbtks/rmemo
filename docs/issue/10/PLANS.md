@@ -114,7 +114,7 @@ SVG は自作する (外部の素材を使わないので、ライセンスの�
   - `docs/issue/10/PLANS.md` をコミットする (`issue #10 の計画を追加 (#10)`)。
 - 完了条件: `git status` がクリーンで、作業ブランチ上にいる。
 
-### S2. 根では `..` を出さない (memo-core)  [~] 実行中
+### S2. 根では `..` を出さない (memo-core)  [x] 完了
 - 担当: general-purpose
 - 依存: S1
 - 対象: `crates/memo-core/src/localfs.rs`、`crates/memo-core/src/filedialog.rs`、`crates/rmemo/src/tests_filedialog.rs`
@@ -133,7 +133,7 @@ SVG は自作する (外部の素材を使わないので、ライセンスの�
   - テスト (rmemo): `remote_parent_of_root_is_root` を `remote_root_has_no_parent_row` に変える。サーバーの `/` を開くと `rows()` に `..` が無く、行を開いて下へ移ると先頭に `..` が出て、それを開くと `/` に戻ることを確かめる。
 - 完了条件: `cargo test -p memo-core localfs`、`cargo test -p memo-core filedialog`、`cargo test -p rmemo tests_filedialog`、`make lint` が通る。コミットする (`ファイルのダイアログの根では .. を出さない (#10)`)。
 
-### S3. アイコンを出す (rmemo と配色)  [ ] 未着手
+### S3. アイコンを出す (rmemo と配色)  [~] 実行中
 - 担当: general-purpose
 - 依存: S2
 - 対象: `crates/rmemo/ui/icons/folder.svg` と `file.svg` (新規)、`ui/globals.slint`、`ui/filedialog.slint`、`ui/main.slint`、`crates/rmemo/src/filedialog.rs`、`src/app.rs` (`fill_pal`)、`src/main.rs` (型の公開が要る場合)、`src/tests_filedialog.rs`、`crates/memo-core/src/theme.rs`
@@ -222,6 +222,7 @@ SVG は自作する (外部の素材を使わないので、ライセンスの�
 ## 進捗ログ
 
 - 2026-12-16 S1: `main` (161e005) から `feature/issue10-filedialog-icons` を作った。
+- 2026-12-16 S2: `localfs::is_root` を足し、根では `..` の行を作らないようにした (元の memo との違い。元の版は根でも出す)。memo-core の localfs 28 件と filedialog 56 件、rmemo の tests_filedialog 56 件が PASS。`make lint` と windows-gnu の clippy も警告なし。
 
 ## 改訂履歴
 

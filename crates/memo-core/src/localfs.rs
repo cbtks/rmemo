@@ -151,19 +151,37 @@ pub fn drives(os: Os) -> Vec<String> {
         .collect()
 }
 
+/// verbatim 形式 (`\\?\C:\…`、`\\?\UNC\server\share\…`) を普通の形 (`C:\…`、`\\server\share\…`) に直す。
+fn strip_verbatim(path: &str) -> String {
+    if let Some(rest) = path.strip_prefix("\\\\?\\UNC\\") {
+        format!("\\\\{rest}")
+    } else {
+        path.strip_prefix("\\\\?\\").unwrap_or(path).to_string()
+    }
+}
+
+/// `path` が根 (親が無い、または Windows のドライブの根や UNC の `\\server\share`) か。
+/// ドライブの比較は、大文字小文字と末尾の区切りを無視する。
+pub fn is_root(os: Os, path: &Path) -> bool {
+    if path.parent().is_none() {
+        return true;
+    }
+    let text = path.to_string_lossy();
+    let drive = drive_of(os, &text);
+    if drive.is_empty() {
+        return false;
+    }
+    let norm = |s: &str| s.trim_end_matches(['\\', '/']).to_lowercase();
+    norm(&strip_verbatim(&text)) == norm(&drive)
+}
+
 /// `path` のドライブの根 (`C:\`、UNC なら `\\server\share\`)。Windows 以外、ドライブが無ければ空文字列。
 pub fn drive_of(os: Os, path: &str) -> String {
     if os != Os::Windows {
         return String::new();
     }
-    // canonicalize が返す verbatim 形式 (`\\?\C:\…`、`\\?\UNC\server\share\…`) は、普通の形に直して見る
-    let plain;
-    let path = if let Some(rest) = path.strip_prefix("\\\\?\\UNC\\") {
-        plain = format!("\\\\{rest}");
-        plain.as_str()
-    } else {
-        path.strip_prefix("\\\\?\\").unwrap_or(path)
-    };
+    let plain = strip_verbatim(path);
+    let path = plain.as_str();
     let b: Vec<char> = path.chars().collect();
     let sep = |c: char| c == '\\' || c == '/';
     // UNC: \\server\share
@@ -431,6 +449,26 @@ mod tests {
             drive_of(w, "\\\\?\\UNC\\server\\share\\dir"),
             "\\\\server\\share\\"
         );
+    }
+
+    #[test]
+    fn is_root_cases() {
+        let w = Os::Windows;
+        for p in [
+            "C:\\",
+            "c:\\",
+            "\\\\server\\share\\",
+            "\\\\server\\share",
+            "\\\\?\\C:\\",
+            "\\\\?\\UNC\\server\\share\\",
+        ] {
+            assert!(is_root(w, Path::new(p)), "{p}");
+        }
+        assert!(is_root(Os::Linux, Path::new("/")));
+        for p in ["C:\\Users", "\\\\server\\share\\dir"] {
+            assert!(!is_root(w, Path::new(p)), "{p}");
+        }
+        assert!(!is_root(Os::Linux, Path::new("/home")));
     }
 
     #[test]

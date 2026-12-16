@@ -915,19 +915,27 @@ fn remote_tab_connect_lists_home_and_navigates() {
 }
 
 #[test]
-fn remote_parent_of_root_is_root() {
+fn remote_root_has_no_parent_row() {
     let rt = RT::new();
+    rt.rwrite("a.txt", "a\n"); // サーバーの / の下に home ができる
     rt.open(Some(PlaceTab::Remote));
     rt.set_host("test");
     rt.set_dir("/");
     rt.go();
     rt.settle();
     assert_eq!(rt.status(), "test: /");
+    assert_eq!(rt.rows()[0], "home/"); // 根には .. が無い
+    assert!(!rt.rows().contains(&"..".to_string()));
+    // 下へ移ると先頭に .. が出て、開くと / に戻る
+    rt.activate(0);
+    rt.settle();
+    assert_eq!(rt.dir(), "/home");
     assert_eq!(rt.rows()[0], "..");
     rt.activate(0);
     rt.settle();
     assert_eq!(rt.dir(), "/");
     assert_eq!(rt.status(), "test: /");
+    assert_eq!(rt.rows()[0], "home/");
     rt.cancel();
 }
 
