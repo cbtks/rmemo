@@ -42,3 +42,5 @@ resvg = { version = "0.49", default-features = false }
 
 [build-dependencies]
 slint-build = "=1.19.1"
+# Windows の exe にアイコンとバージョン情報を埋め込む (build.rs)
+embed-resource = "3.0"

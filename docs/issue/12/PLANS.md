@@ -245,7 +245,7 @@ S2 で測った結果 (Windows 11 10.0.26300、開発者モードでの登録):
 - ⏸ 利用者確認: 絵柄 (16、32、256px の PNG を、明るい背景と暗い背景で見せる)
 - 完了条件: 環境変数なしで `cargo test -p rmemo ico_` が PASS。コミットする (`xmemo のアイコンを追加 (#12)`)。
 
-### S5. アイコンの組み込みと版  [~] 実行中
+### S5. アイコンの組み込みと版  [x] 完了
 - 担当: general-purpose
 - 依存: S4
 - 対象: `crates/rmemo/build.rs`、`crates/rmemo/Cargo.toml`、`.cargo/config.toml` (新規)、`Cargo.toml`、`Cargo.lock`、`ui/main.slint`、`ui/subwindows.slint`、`src/tests.rs`、`data/io.github.cbtks.Rmemo.desktop`、`Makefile`、`.github/workflows/ci.yml`
@@ -393,6 +393,8 @@ S2 で測った結果 (Windows 11 10.0.26300、開発者モードでの登録):
 - 2026-12-17 S3b: 両方の OS で名前と場所を xmemo に変えた。元の memo との違い (実行ファイル名、データの場所) は README に書いた。`cargo test --workspace` は 919 件 PASS (memo-core 598、rmemo 321、ignore 5)。fmt と clippy も通る。Makefile、`.desktop`、CI の変更は、Ubuntu の CI で確かめる。
 - 2026-12-17 S4 (途中): 3 案を明暗の背景で見せ、利用者が A 案 (緑の地に、タブが 2 つ付いた紙) を選んだ。
 - 2026-12-17 S4: `xmemo.svg` と、それから作った PNG 6 つと ICO を足した。`cargo test -p rmemo ico_` の 2 件が PASS。
+- 2026-12-17 S5: exe のアイコンと版の情報 (1.0.0、xmemo) を確かめた。見出しのアイコンも出る。exe は `VCRUNTIME140.dll` を要らなくなった。rmemo の 324 件が PASS。Makefile と CI の変更は Ubuntu の CI で確かめる。
+- 2026-12-17 別件を発見: 開発機 (Intel UHD Graphics、ドライバー 32.0.101.7088) で、ウィンドウの中が白いまま描画されない。OpenGL (femtovg) の既定の描画で毎回起き、`SLINT_BACKEND=winit-software` では出ない。今回の変更の前のビルド (2026-12-16 23:40 の `rmemo.exe`) でも 3 回とも起きるので、この issue の変更が原因ではない。大きさを変えても直らない。エクスプローラーから起動しても同じ。`error.log` には何も出ない。rviewer の #4 に似る。扱いは利用者に確認する。
 
 ## 改訂履歴
 

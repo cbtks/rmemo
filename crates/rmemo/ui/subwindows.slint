@@ -4,6 +4,7 @@ import { Pal } from "globals.slint";
 // ヘルプ (キー操作一覧) の窓。モードレスで、MainWindow とは別。ESC で閉じる。
 export component HelpWindow inherits Window {
     title: "キー操作一覧";
+    icon: @image-url("../assets/icons/xmemo-256.png");
     // 大きさは固定しない。最初は 520x600 (論理 px)
     preferred-width: 520px;
     preferred-height: 600px;
@@ -83,6 +84,7 @@ export component HelpWindow inherits Window {
 // About。Slint の Royalty-free ライセンスの条件で `AboutSlint` を出す。
 export component AboutWindow inherits Window {
     title: "xmemo について";
+    icon: @image-url("../assets/icons/xmemo-256.png");
     preferred-width: 360px;
     preferred-height: 400px;
     background: Pal.bg;

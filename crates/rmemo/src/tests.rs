@@ -181,6 +181,13 @@ fn typing_text_appears_in_document_and_status() {
 }
 
 #[test]
+fn window_has_app_icon() {
+    let f = setup();
+    let size = f.ui.get_app_icon().size();
+    assert_eq!((size.width, size.height), (256, 256));
+}
+
+#[test]
 fn prefix_key_shows_wait_state_then_message() {
     let f = setup();
     f.ctrl("x");
