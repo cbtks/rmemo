@@ -7,7 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [[bin]]
-name = "rmemo"
+name = "xmemo"
 path = "src/main.rs"
 
 [dependencies]

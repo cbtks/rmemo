@@ -2,7 +2,7 @@
 //!
 //! 元の版 (Python) の `tests/test_files.py` を移したもの。ダイアログは `FakeDialogs` (用意した答えを
 //! 順に返し、出した確認を記録する) に差し替え、データの場所は一時ディレクトリにする (`RMEMO_DIR` に当たる)。
-//! 実際の `~/.rmemo` には触らない。
+//! 実際の `~/.xmemo` には触らない。
 
 use std::cell::Cell;
 use std::fs;
@@ -310,7 +310,7 @@ fn save_untitled_goes_through_dialog() {
     assert_eq!(fs::read_to_string(&out).unwrap(), format!("hello{eol}"));
     assert!(!mf.exists());
     assert_eq!(f.cur_untitled(), None);
-    assert_eq!(f.ui.get_window_title(), "rmemo — out.txt");
+    assert_eq!(f.ui.get_window_title(), "xmemo — out.txt");
 }
 
 #[test]

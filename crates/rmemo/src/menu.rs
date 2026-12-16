@@ -176,7 +176,7 @@ pub fn build(st: MenuState) -> MenuModel {
         help: vec![
             cmd(s, "キー操作一覧", "help"),
             Entry {
-                title: "rmemo について".to_string(),
+                title: "xmemo について".to_string(),
                 id: id::ABOUT.to_string(),
             },
         ],

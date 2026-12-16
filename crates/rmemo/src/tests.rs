@@ -29,7 +29,7 @@ pub(crate) struct Fixture {
     pub(crate) data: std::path::PathBuf,
 }
 
-/// 一時ディレクトリをデータの場所にした画面。実際の `~/.rmemo` には触らない。
+/// 一時ディレクトリをデータの場所にした画面。実際の `~/.xmemo` には触らない。
 pub(crate) fn setup() -> Fixture {
     let tmp = tempfile::tempdir().unwrap();
     let data = tmp.path().join("data");
@@ -177,7 +177,7 @@ fn typing_text_appears_in_document_and_status() {
     assert_eq!(rows[1].text, "日本語");
     assert!(rows[1].current && !rows[0].current);
     // 窓の見出し
-    assert_eq!(f.ui.get_window_title(), "rmemo — abc");
+    assert_eq!(f.ui.get_window_title(), "xmemo — abc");
 }
 
 #[test]

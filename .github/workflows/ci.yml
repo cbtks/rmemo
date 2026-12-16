@@ -49,8 +49,8 @@ jobs:
         run: |
           desktop-file-validate data/io.github.cbtks.Rmemo.desktop
           make install PREFIX="$RUNNER_TEMP/rmemo-prefix"
-          test -x "$RUNNER_TEMP/rmemo-prefix/bin/rmemo"
+          test -x "$RUNNER_TEMP/rmemo-prefix/bin/xmemo"
           test -f "$RUNNER_TEMP/rmemo-prefix/share/applications/io.github.cbtks.Rmemo.desktop"
           make uninstall PREFIX="$RUNNER_TEMP/rmemo-prefix"
-          test ! -e "$RUNNER_TEMP/rmemo-prefix/bin/rmemo"
+          test ! -e "$RUNNER_TEMP/rmemo-prefix/bin/xmemo"
           test ! -e "$RUNNER_TEMP/rmemo-prefix/share/applications/io.github.cbtks.Rmemo.desktop"

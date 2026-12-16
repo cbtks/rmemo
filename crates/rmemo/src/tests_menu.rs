@@ -2,7 +2,7 @@
 //!
 //! 元の版 (Python) の `tests/test_window.py` の menu_labels / keyscheme / preview_* / font_menu を移した。
 //! ブラウザは起動せず (`Services::open_url` を記録する関数に差し替える)、フォントの一覧も差し替える。
-//! データの場所と home は一時ディレクトリで、実際の `~/.rmemo` には触らない。
+//! データの場所と home は一時ディレクトリで、実際の `~/.xmemo` には触らない。
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -171,7 +171,7 @@ fn menu_labels_match_original_order_and_keys() {
         ["拡大", "縮小", "既定のサイズ", "フォント"]
     );
     assert!(t(&m.preview)[0].starts_with("Markdown をプレビュー"));
-    assert_eq!(t(&m.help)[1], "rmemo について");
+    assert_eq!(t(&m.help)[1], "xmemo について");
     assert!(t(&m.help)[0].starts_with("キー操作一覧"));
     // 画面の項目は build の結果と同じ
     let all: Vec<String> = m.all().map(|e| e.title.clone()).collect();
@@ -192,7 +192,7 @@ fn menu_labels_have_key_hints() {
     );
     // 割り当ての無い項目は、キーを併記しない
     assert!(l.contains(&"　右端で折り返す".to_string()));
-    assert!(l.contains(&"rmemo について".to_string()));
+    assert!(l.contains(&"xmemo について".to_string()));
     // 項目のキーは key_for と同じ
     for (title, id) in rows(&f) {
         if let Some(k) = key_for(Scheme::Emacs, &id) {

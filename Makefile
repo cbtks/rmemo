@@ -15,11 +15,11 @@ lint:
 
 install:
 	cargo build --release -p rmemo
-	install -Dm755 target/release/rmemo $(PREFIX)/bin/rmemo
+	install -Dm755 target/release/xmemo $(PREFIX)/bin/xmemo
 	install -Dm644 data/$(APP_ID).desktop $(PREFIX)/share/applications/$(APP_ID).desktop
 	-update-desktop-database $(PREFIX)/share/applications
 
 uninstall:
-	rm -f $(PREFIX)/bin/rmemo
+	rm -f $(PREFIX)/bin/xmemo $(PREFIX)/bin/rmemo
 	rm -f $(PREFIX)/share/applications/$(APP_ID).desktop
 	-update-desktop-database $(PREFIX)/share/applications

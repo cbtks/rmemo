@@ -117,6 +117,18 @@ S2 の測定で決める。候補は次のとおり。
 
 決定: S2 で届くと分かれば C0、届かなければ C1 と C2 の両方 (2026-12-16、利用者)。S2 の結果がこのどちらにも当てはまらなければ、利用者に相談する。
 
+**改めた決定: C3 (2026-12-17、利用者)。** S2 の結果は C0 と C1 + C2 のどちらにもそのまま当てはまらなかった。保存の方法は変えず (C0)、保存した後に `canonicalize` で実際の場所を調べ、自分のパッケージの `LocalCache` に入っていたら、その旨と、別の場所に保存するよう勧める文をステータスバーに出す。README の制限事項にも書く。元のファイルに直接書く方法 (C1) は採らない。
+
+S2 で測った結果 (Windows 11 10.0.26300、開発者モードでの登録):
+
+| 保存する場所 | 結果 |
+|---|---|
+| AppData の下の、既にあるフォルダーの中 (既存のファイルの置き換え、新しいファイル、新しいサブフォルダー) | 元の場所に届く |
+| `%LOCALAPPDATA%\Temp` に直接 | 元の場所に届く |
+| `%USERPROFILE%` の下 (AppData の外) | 元の場所に届く |
+| 例外 1: `%APPDATA%` と `%LOCALAPPDATA%` の直下のファイルの置き換えと、直下の新しいファイルやフォルダー | `LocalCache` に入る。ほかのアプリから見えず、登録を外すと消える |
+| 例外 2: 同じ名前のフォルダーが `LocalCache` と元の両方にあるとき | 同上 |
+
 ### D. そのほかの決定 (2026-12-16、利用者)
 
 | 項目 | 決定 | 理由 |
@@ -179,7 +191,7 @@ S2 の測定で決める。候補は次のとおり。
 - 作業: `main` を最新にし、`feature/issue12-windows-dist` を作る。この PLANS.md をコミットする (`issue #12 の計画を追加 (#12)`)。
 - 完了条件: `git status` がクリーンで、作業ブランチ上にいる。
 
-### S2. AppData の振り替えの測定  [~] 実行中
+### S2. AppData の振り替えの測定  [x] 完了
 - 担当: general-purpose
 - 依存: S1
 - 対象: リポジトリの外の一時ディレクトリ (コミットしない)
@@ -196,7 +208,7 @@ S2 の測定で決める。候補は次のとおり。
   - 終わったら登録を外し、作った試験用のフォルダーだけを消す。
 - 完了条件: 6 項目の結果が進捗ログにあり、`Get-AppxPackage cbtks.rmemo.probe` が何も返さない。
 
-### S3. 測定の結果の反映と Partner Center  [ ] 未着手
+### S3. 測定の結果の反映と Partner Center  [x] 完了
 - 担当: メイン
 - 依存: S2
 - 作業:
@@ -206,7 +218,7 @@ S2 の測定で決める。候補は次のとおり。
 - ⏸ 利用者確認: S2 の結果が方式 C の決定に当てはまらないときは、その扱い
 - 完了条件: 方式 C のどれを採るかが書かれている。
 
-### S3b. 名前の変更  [~] 実行中
+### S3b. 名前の変更  [x] 完了
 - 担当: general-purpose
 - 依存: S1
 - 対象: `crates/rmemo/Cargo.toml`、`crates/memo-core/src/osdep.rs`、`src/storage.rs` と `src/preview.rs` のテスト、`crates/rmemo/ui/main.slint`、`ui/subwindows.slint`、`src/view.rs`、`src/menu.rs`、`src/tests*.rs`、`data/io.github.cbtks.Rmemo.desktop`、`Makefile`、`.github/workflows/ci.yml`、`CLAUDE.md`、`README.md`
@@ -222,7 +234,7 @@ S2 の測定で決める。候補は次のとおり。
   - `rg -n '\.rmemo|bin/rmemo|rmemo\.exe'` に残るのが、古い場所と古いファイルの説明だけである。
   - コミットする (`アプリの名前を xmemo に変える (#12)`)。
 
-### S4. アイコンの絵と ICO  [ ] 未着手
+### S4. アイコンの絵と ICO  [~] 実行中
 - 担当: general-purpose (絵の確認はメイン)
 - 依存: S3、S3b
 - 対象: `crates/rmemo/assets/icons/` (新規: `xmemo.svg`、`xmemo-{16,32,48,64,128,256}.png`、`xmemo.ico`)、`crates/rmemo/src/icon_file.rs` (新規、`#[cfg(test)]`)、`src/main.rs`、`crates/rmemo/Cargo.toml`
@@ -250,16 +262,16 @@ S2 の測定で決める。候補は次のとおり。
   - `RMEMO_DIR` を隔離して起動し、エクスプローラー、見出し、タスクバーにアイコンが出る (メインが見る)。
   - コミットする (`exe とウィンドウにアイコンを付け、版を 1.0.0 にする (#12)`)。
 
-### S6. パッケージ版への対応 (memo-core と rmemo)  [ ] 未着手
+### S6. パッケージ版への対応 (memo-core と rmemo)  [~] 実行中
 - 担当: general-purpose
 - 依存: S3、S3b
-- 対象: `crates/memo-core/src/osdep.rs`、`crates/memo-core/Cargo.toml` (windows-sys の feature `Win32_Storage_Packaging_Appx`)、`crates/rmemo/src/preview_ui.rs`、C1 なら `crates/memo-core/src/textio.rs` と呼び出し側
+- 対象: `crates/memo-core/src/osdep.rs`、`crates/memo-core/Cargo.toml` (windows-sys の feature `Win32_Storage_Packaging_Appx`)、`crates/rmemo/src/preview_ui.rs`、`crates/rmemo/src/fileops.rs` (保存の後の知らせ)
 - 作業 (B1 の場合):
   - rviewer の `osdep.rs` から、`with_package_family`、`package_family`、`is_own_family`、`current_package_family`、`query_package_family` を写す。接頭辞は `cbtks.xmemo_`。**自分のパッケージのときだけ使う** (別のパッケージのアプリから起動されると、その ID を引き継ぐため)。
   - `data_dir` は `LocalCache\Roaming\xmemo`、`local_data_dir` は `LocalCache\Local\xmemo` を返す。優先順は `RMEMO_DIR`、パッケージ、今までの場所。Linux ではファミリ名を無視する。
   - プレビューの HTML を置く親を返す関数を `osdep` に足す。パッケージ版は `LocalCache\Local\xmemo\preview` (無ければ作る)、それ以外は今と同じ。`ensure_preview_dir` から使う。終了時に消す動きは変えない。
-  - C1 と C2 に決まった場合: 「AppData の下で、自分のパッケージの場所ではない」を判定する純粋な関数を `osdep` に置く。該当し、ファイルが既にあるときだけ直接書く経路を `textio` に足し、新しいファイルのときはステータスバーに知らせる。パッケージ版でないときの動きは変えない。
-  - テスト (Linux でも動く形): ファミリ名あり / なし × `RMEMO_DIR` あり / なし × Windows / Linux での 3 つの場所、別のパッケージのファミリ名を無視、二重起動の宛先がパッケージ版と自分でビルドした版で違うこと。C1 なら、判定の表 (大文字小文字の違い、`..`、AppData の外を含む)、直接書く経路の成功と、失敗したときに控えが残ること。
+  - 方式 C3: 「頼んだ保存先」と「`canonicalize` した実際の場所」と `Env` を受け取り、振り替えられたか (頼んだ先は自分の `LocalCache` の下でないのに、実際の場所がその下にある) を返す純粋な関数を `osdep` に置く。`\\?\` の接頭辞と大文字小文字の違いを無視する。ローカルのファイルを利用者の操作で保存した直後に、パッケージ版のときだけ呼び、当たればステータスバーの成功の表示の代わりに知らせる。保存の方法は変えない。
+  - テスト (Linux でも動く形): ファミリ名あり / なし × `RMEMO_DIR` あり / なし × Windows / Linux での 3 つの場所、別のパッケージのファミリ名を無視、二重起動の宛先がパッケージ版と自分でビルドした版で違うこと。振り替えの判定の表 (大文字小文字の違い、`\\?\`、普通の場所、自分の `LocalCache` への意図した保存、別のパッケージの `LocalCache`、パッケージ版でないとき)。
 - 完了条件: `cargo test -p memo-core osdep`、`cargo test -p memo-core instance`、`cargo test -p memo-core textio`、`cargo test -p rmemo preview`、fmt、clippy が通る。コミットする (`パッケージ (MSIX) として動くときの場所に対応 (#12)`)。
 
 ### S7. マニフェスト、画像、作成のスクリプト  [ ] 未着手
@@ -358,7 +370,7 @@ S2 の測定で決める。候補は次のとおり。
 
 ### リスク
 
-- **パッケージ版での保存**: S2 で結果が悪く、C1 でも解けなければ、AppData の下への保存は制限事項になる。黙って別の場所に保存される状態では公開しない。
+- **パッケージ版での保存**: 例外 1 と 2 への保存は元の場所に届かない。知らせ (方式 C3) と README で対応する。測ったのは Windows の 1 つの版だけなので、動きを決め打ちせず、保存のたびに実際の場所を調べる。
 - **実際のデータ**: 開発機に `%APPDATA%\rmemo` がある。B1 なのでパッケージ版は触れない見込みで、S9 の 2 と 10 で確かめる。
 - **今までの利用者のデータ**: 名前の変更の後は、古い場所の無名メモが開かない。消えはしない。README に書く。開発機と Ubuntu でふだん使っている場合は、切り替える前に必要なメモを保存しておく。
 - **Store 版を入れた後の `-Run`**: 同じ ID なので、登録を外すと Store 版のデータも消える。CLAUDE.md に書く。
@@ -369,13 +381,17 @@ S2 の測定で決める。候補は次のとおり。
 
 ### 未決事項
 
-- アイコンの絵柄 (S4 で利用者が選ぶ)
+- 無し (アイコンの絵柄は、S4 で A 案「タブの付いたメモ」に決まった。2026-12-17、利用者)
 
 データの場所、AppData の下の保存、方式 D は推奨案に決まり (2026-12-16、利用者)、名前は方式 E に決まった (2026-12-17、利用者)。
 
 ## 進捗ログ
 
 - 2026-12-17 S1: 最新の `main` (407a759) から `feature/issue12-windows-dist` を作った。S2 (リポジトリの外) と S3b は互いに独立なので並行して進める。
+- 2026-12-17 S2: 試験用のパッケージで測った (結果は方式 C の表)。文書の説明と違い、既にあるフォルダーの中の新しいファイルは元の場所に届く。振り替えは、保存した後の `canonicalize` で検出できる。登録を外し、作ったファイルを消した。
+- 2026-12-17 S3: 結果を利用者に示し、方式 C を「検出して知らせる」(C3) に決めた。プレビューの HTML は `Temp` でも届く見込みだが、Windows の版で違いうるので、S6 の計画どおりパッケージの実在の場所に置く。
+- 2026-12-17 S3b: 両方の OS で名前と場所を xmemo に変えた。元の memo との違い (実行ファイル名、データの場所) は README に書いた。`cargo test --workspace` は 919 件 PASS (memo-core 598、rmemo 321、ignore 5)。fmt と clippy も通る。Makefile、`.desktop`、CI の変更は、Ubuntu の CI で確かめる。
+- 2026-12-17 S4 (途中): 3 案を明暗の背景で見せ、利用者が A 案 (緑の地に、タブが 2 つ付いた紙) を選んだ。
 
 ## 改訂履歴
 
@@ -383,3 +399,4 @@ S2 の測定で決める。候補は次のとおり。
 - 2026-12-16 利用者の承認。S3 で決めるとしていた方式 B (B1)、C (S2 の結果に応じて C0、または C1 と C2)、D の 8 項目を、推奨案で決定として記録
 - 2026-12-16 `rmemo` を予約できなかったので、Store の表示名を `xmemo` に変え、製品 ID を記録。アプリの中の名前を未決事項に追加
 - 2026-12-17 利用者の決定: exe、見出し、About を両方の OS で `xmemo` にし、データの場所も変える (移行なし)。リポジトリ名と環境変数は変えない。方式 E と S3b を追加し、S4〜S9 の名前を合わせた
+- 2026-12-17 S2 の結果を受けて、方式 C を C3 に改め、S6 の作業とテストを合わせた (利用者の決定)

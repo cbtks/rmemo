@@ -700,7 +700,7 @@ mod tests {
     use std::time::Instant;
 
     /// 短い一時ディレクトリ (AF_UNIX のパス長の上限に収まる) の下に、データ置き場と runtime を作る。
-    /// 実際の rmemo (~/.rmemo、$XDG_RUNTIME_DIR) には触らない。
+    /// 実際の rmemo (~/.xmemo、$XDG_RUNTIME_DIR) には触らない。
     struct Fixture {
         dir: tempfile::TempDir,
     }

@@ -1,13 +1,13 @@
-# rmemo
+# xmemo
 
 Windows メモ帳風のマルチタブ テキストエディタ [memo](https://github.com/cbtks/memo) を、Rust と [Slint](https://slint.dev/) で作り直したものです。
-Ubuntu (GNOME / Wayland) と Windows 11 で動きます。  
+Ubuntu (GNOME / Wayland) と Windows 11 で動きます。アプリの名前は xmemo、リポジトリの名前は rmemo です。  
 AIとの対話用の一時的なメッセージ編集や、AIの出力する大量のマークダウンを素早くレビューすることを想定した機能セットになっています。
 プログラムの作成・修正には Emacs や VSCode を使う想定です。
 
 - タブを切り替えて複数のテキスト・マークダウンを同時に参照・編集可能
 - ファイル名をつけずに一時的なメッセージの作成が可能  
-  名前を付けていないタブの内容はデータの場所 (Ubuntu は `~/.rmemo/`、Windows は `%APPDATA%\rmemo\`) に自動保存し、次回の起動時にタブとして復元
+  名前を付けていないタブの内容はデータの場所 (Ubuntu は `~/.xmemo/`、Windows は `%APPDATA%\xmemo\`) に自動保存し、次回の起動時にタブとして復元
 
 Windows メモ帳との差異・強化点:
 - キーアサインを Emacs 風に (Windows 風にも切り替え可能)
@@ -51,10 +51,10 @@ Ubuntu 26.04 LTS (Wayland、入力メソッドは fcitx5) で確かめていま�
 
 導入するもの:
 
-- `$(PREFIX)/bin/rmemo`: 実行ファイル (リリースビルド)
-- `$(PREFIX)/share/applications/io.github.cbtks.Rmemo.desktop`: ランチャー用ファイル (名前は `rmemo`、日本語の環境では `メモ (Rust 版)`)
+- `$(PREFIX)/bin/xmemo`: 実行ファイル (リリースビルド)
+- `$(PREFIX)/share/applications/io.github.cbtks.Rmemo.desktop`: ランチャー用ファイル (名前は `xmemo`、日本語の環境では `メモ`)
 
-アンインストールは次のとおり。データ (`~/.rmemo`) は残ります。
+アンインストールは次のとおり。名前を変える前の `bin/rmemo` があれば、それも消します。データ (`~/.xmemo`) は残ります。
 
 ```
 make uninstall
@@ -76,21 +76,21 @@ Windows 11 (x64) で確かめています。インストーラと署名した ex
    cargo build --release
    ```
 
-4. できた `target\release\rmemo.exe` を、好きな場所に置いて起動する。ファイルを渡すと、そのファイルをタブで開く。すでに rmemo が動いている場合は、新しいウィンドウは作らずに、動いているウィンドウのタブで開く。
+4. できた `target\release\xmemo.exe` を、好きな場所に置いて起動する。ファイルを渡すと、そのファイルをタブで開く。すでに xmemo が動いている場合は、新しいウィンドウは作らずに、動いているウィンドウのタブで開く。
 
    ```
-   .\target\release\rmemo.exe [ファイル...]
+   .\target\release\xmemo.exe [ファイル...]
    ```
 
-コンソールの窓は出ません。ショートカットや「送る」には、この `rmemo.exe` を指定してください。アンインストールは `rmemo.exe` を消すだけです。`%APPDATA%\rmemo` は残るので、保存したタブの内容も含めて消したい場合だけ、このフォルダも削除してください。
+コンソールの窓は出ません。ショートカットや「送る」には、この `xmemo.exe` を指定してください。アンインストールは `xmemo.exe` を消すだけです。`%APPDATA%\xmemo` は残るので、保存したタブの内容も含めて消したい場合だけ、このフォルダも削除してください。
 
 ## 使い方
 
 ```
-rmemo [ファイル...]
+xmemo [ファイル...]
 ```
 
-動いている rmemo があれば、ファイルはそのウィンドウのタブで開き、そのウィンドウを前面に出します。この二重起動の防止は、環境変数 `RMEMO_SINGLE_INSTANCE=0` (`false` / `off` / `no` でも同じ) で無効にできます。通信は Ubuntu では `$XDG_RUNTIME_DIR` のソケット、Windows では名前付きパイプを使い、認証します。
+動いている xmemo があれば、ファイルはそのウィンドウのタブで開き、そのウィンドウを前面に出します。この二重起動の防止は、環境変数 `RMEMO_SINGLE_INSTANCE=0` (`false` / `off` / `no` でも同じ) で無効にできます。通信は Ubuntu では `$XDG_RUNTIME_DIR` のソケット、Windows では名前付きパイプを使い、認証します。
 
 環境変数:
 
@@ -262,7 +262,7 @@ M-p (メニューの「表示」→「Markdown をプレビュー」) で、い�
 
 - 対象は、名前が `.md` / `.markdown` のファイルのタブ。無題のタブや他の拡張子では、ステータスバーに `Markdown のファイルではありません (.md / .markdown)` と表示して、何もしない。
 - 未保存の内容も反映する。相対パスの画像は、文書のあるディレクトリを基準に表示する。
-- 一時 HTML は、`rmemo-preview-*` という一時ディレクトリ (Ubuntu は `$XDG_RUNTIME_DIR`、無ければシステムの一時ディレクトリ) に置く。rmemo の終了時に消える。
+- 一時 HTML は、`rmemo-preview-*` という一時ディレクトリ (Ubuntu は `$XDG_RUNTIME_DIR`、無ければシステムの一時ディレクトリ) に置く。xmemo の終了時に消える。
 - プレビューの明暗はブラウザに従い、アプリの「外観」の設定とは連動しない。自動更新はしないので、編集後は M-p をもう一度押す。
 - 文書に書いた生の HTML タグの扱いは、メニューの「表示」→「プレビューの HTML タグ」で、次の 3 つから選べる。既定は「安全なタグのみHTML表示」。選んだ値は `session.json` に保存する。
   - 「テキスト表示」: HTML タグをすべて文字として表示する。
@@ -271,13 +271,13 @@ M-p (メニューの「表示」→「Markdown をプレビュー」) で、い�
   - どの設定でも、Markdown の記法で書いたリンクの `javascript:` などは無効になる。
 - 各ブロック (見出し、段落、リストの項目、表など) の左に、元の Markdown の開始行の番号を表示する (エディタの行番号と同じ数え方)。メニューの「表示」→「プレビューに行番号を付ける」のチェックを外すと、番号を付けない。コードブロックは、コードの 1 行ずつに番号を付ける。Mermaid の図は、開始行の番号だけを付ける。
 - ` ```mermaid ` のコードブロックは、Mermaid の図として描く。mermaid.js は、次の場所に `mermaid.min.js` があればそれを使い、無ければ CDN (jsDelivr、版は 11.4.1 に固定し、SRI で検証する) から読む。CDN から読むのは、Mermaid を含む文書をプレビューするときだけで、そのときは外部と通信する。読み込めないときは、図にならず原文が表示される。
-  - Ubuntu: `${XDG_DATA_HOME:-~/.local/share}/rmemo/mermaid.min.js`
-  - Windows: `%LOCALAPPDATA%\rmemo\mermaid.min.js`
+  - Ubuntu: `${XDG_DATA_HOME:-~/.local/share}/xmemo/mermaid.min.js`
+  - Windows: `%LOCALAPPDATA%\xmemo\mermaid.min.js`
 - ブラウザを起動できないときは、`ブラウザを起動できません: <理由>` と表示する。一時ファイルを作れないときは、`プレビューを作成できません: <理由>` と表示する。
 
 ### フォント
 
-- メニューの「表示」→「フォント」で、編集領域のフォント (ファミリー) を選べる (導入済みのフォントの一覧から選ぶ、rmemo 自前のダイアログ)。選んだフォントはすべてのタブに反映し、`session.json` に保存する。
+- メニューの「表示」→「フォント」で、編集領域のフォント (ファミリー) を選べる (導入済みのフォントの一覧から選ぶ、xmemo 自前のダイアログ)。選んだフォントはすべてのタブに反映し、`session.json` に保存する。
 - 大きさは、フォントの選択ではなく、拡大・縮小 (C-+ / C-- / C-0) で変える。
 - 既定は、Ubuntu が Noto Sans Mono CJK JP、Windows が BIZ UDゴシック (無ければ BIZ UDGothic、MS ゴシック、MS Gothic の順)。選んだフォントが無いときは、等幅のフォントで代用する。保存した値は書き換えないので、後からフォントを入れて再起動すれば使われる。
 - 等幅でないフォントも選べるが、桁はそろわない。
@@ -313,7 +313,7 @@ SSH のサーバーのファイルを、SFTP で開いて保存できる。Ubunt
   4. ファイルを選んで、開く (または保存する)。
 - ダイアログの中のキー: Return は、接続先の欄なら接続、場所の欄なら移動、一覧なら選んでいる行を開く。Esc と C-g は、このダイアログが始めた接続、一覧の取得、存在の確認が動いていればその操作だけを取り消し (ダイアログは開いたまま)、動いていなければダイアログを閉じる。「キャンセル」のボタンは、操作も取り消して閉じる。このキーはキー表には載せていない。
 - 「リモート」のタブで「名前を付けて保存」を始めると、リモートのファイルのあるディレクトリから始まる。ローカルのファイルなら「ローカル」のタブから始まる。最後に使った接続先とディレクトリは、`session.json` に覚える。
-- ファイルのダイアログは、両方の OS で rmemo 自前のものになった (OS 標準のダイアログは使わない)。
+- ファイルのダイアログは、両方の OS で xmemo 自前のものになった (OS 標準のダイアログは使わない)。
 
 ### 場所の書き方
 
@@ -385,7 +385,8 @@ SSH のサーバーのファイルを、SFTP で開いて保存できる。Ubunt
 
 ## データの場所とセッション
 
-- データの場所は、Ubuntu は `~/.rmemo/`、Windows は `%APPDATA%\rmemo\`。無ければ作る (Ubuntu は 0700)。環境変数 `RMEMO_DIR` を設定すると、別のディレクトリを使う。元の memo (`~/.memo`、`%APPDATA%\memo`) とは別の場所なので、混ざらない。
+- データの場所は、Ubuntu は `~/.xmemo/`、Windows は `%APPDATA%\xmemo\`。無ければ作る (Ubuntu は 0700)。環境変数 `RMEMO_DIR` を設定すると、別のディレクトリを使う。元の memo (`~/.memo`、`%APPDATA%\memo`) とは別の場所なので、混ざらない。
+- アプリの名前が rmemo だったころのデータの場所 (`~/.rmemo/`、`%APPDATA%\rmemo\`) は読まない。移行はせず、消しもしない。
 - 名前を付けていないタブは、最初に内容が変わったときに `memo-YYYYMMDD-HHMMSS.txt` として保存する。最後の変更から 1 秒後と、終了時にも保存する (LF で書く)。空のままの無名タブにはファイルを作らない。
 - 名前のあるファイルは自動保存しない。変更があるタブは、タブ名の先頭に `*` を付ける。
 - `session.json` に、開いているタブ、アクティブなタブ、カーソル位置、ウィンドウの大きさ、折り返し、拡大率、フォント、外観、キーアサイン、プレビューでの HTML タグの扱いと行番号の設定を保存する。形式は元の memo と互換。
@@ -407,11 +408,11 @@ SSH のサーバーのファイルを、SFTP で開いて保存できる。Ubunt
 ## 元の memo との違い
 
 - 元の memo の機能は、すべて移してあります。キーの割り当て、メッセージ、`session.json` の形式は、元の版に合わせています。
-- 実行ファイルは `rmemo`、データの場所は `~/.rmemo` と `%APPDATA%\rmemo`、環境変数は `RMEMO_*`。
+- 実行ファイルは `xmemo`、データの場所は `~/.xmemo` と `%APPDATA%\xmemo`、環境変数は `RMEMO_*`。
 - Ubuntu と Windows で、動きは同じです。違うのは、新しく作る文書の改行コード (Ubuntu は LF、Windows は CRLF)、データの場所、既定のフォント、ローカルの `mermaid.min.js` の場所、二重起動の防止の通信路、クリップボードの改行の扱い (Windows は書くときに CRLF、読むときに LF に戻す) だけです。UTF-8 → Shift_JIS の判定、右クリックで選択範囲を置き換える動き、既定のブラウザでのプレビューは、両方の OS で同じです (元の Ubuntu 版は Chrome 固定でした)。
 - GUI は Slint です。GTK や Tk の部品は使っていません。そのため、次の点が元の版と違います。
   - 編集領域は自前の実装です (undo のまとめ、行番号、検索の強調、表示行単位の C-n / C-p などを自分で持っている)。
-  - フォントの選択は、rmemo 自前のダイアログです。
+  - フォントの選択は、xmemo 自前のダイアログです。
   - キー操作一覧と About は、別のウィンドウで開きます。
   - ◀ ▶ は、GTK 版と同じく今のタブも切り替えます (元の Windows 版は、見える範囲を送るだけでした)。
   - 割り当ての無い Ctrl / Alt + 文字は、両方の OS で入力しません (元の Windows 版と同じ。元の Ubuntu 版は GTK 任せでした)。
@@ -444,7 +445,7 @@ SSH のサーバーのファイルを、SFTP で開いて保存できる。Ubunt
 - C-[ は ESC (Meta) の代わりにならない。元の memo と同じ。
 - `session.json` の先頭に UTF-8 の BOM があると、壊れたものとして扱い、`.bak` に退避して既定の状態で起動する (元の memo と同じ)。手で編集するときは、BOM を付けない。
 - Windows:
-  - IME の変換候補の一覧の色は、システムの外観に従う (rmemo の外観を変えても変わらない)。
+  - IME の変換候補の一覧の色は、システムの外観に従う (xmemo の外観を変えても変わらない)。
   - プルダウンのメニューとメニューバーの色を外観に合わせるために、uxtheme の公開されていない関数 (序数 133 / 135 / 136) と、muda の非公開のメッセージ (201) に頼っている。将来の Windows で無くなったときは、何もせず、システムの外観に従う。
   - Slint (femtovg) とネイティブのメニューバーを組み合わせると、メニューバーを付けたあとに描画面が古い大きさのまま残り、表示とクリックの位置がずれる。これを避けるために、起動直後に 1 回、窓をメニューバーの高さの分だけ高くする (`fit_frame_to_menu`)。Slint を更新したときは、確かめ直す。
   - 二重起動で窓を前面に出すとき、IME の状態を保つために、表示している窓に `show()` を呼び直さない。
@@ -462,8 +463,8 @@ make lint        # cargo fmt --check と cargo clippy -D warnings
 
 ## ライセンス
 
-rmemo は MIT License です。詳細は [LICENSE](LICENSE) を参照。
+xmemo は MIT License です。詳細は [LICENSE](LICENSE) を参照。
 
-- UI には [Slint](https://slint.dev/) を、[Slint Royalty-free License](https://slint.dev/terms-and-conditions) (Royalty-free 2.0) の条件で使っています。ヘルプメニューの「rmemo について」(About) に、条件で求められる `AboutSlint` を表示しています。
+- UI には [Slint](https://slint.dev/) を、[Slint Royalty-free License](https://slint.dev/terms-and-conditions) (Royalty-free 2.0) の条件で使っています。ヘルプメニューの「xmemo について」(About) に、条件で求められる `AboutSlint` を表示しています。
 - `third_party/crossfont` は、crossfont 0.9.0 (Apache-2.0) を取り込んだものです。変えたのは、`Cargo.toml` の版を `0.8.99` にしたことと、`src/lib.rs` の先頭で警告を抑えたことだけです。Wayland で窓の見出しの日本語が化けるのを防ぐために使う `sctk-adwaita` が crossfont 0.8 を求めますが、これは Slint の fontique と `fontconfig-sys` の版が合わず同時に使えません。そこで `[patch.crates-io]` で 0.9.0 に差し替えています。winit が crossfont 0.9 に対応したら外します。
 - ほかの依存ライブラリのライセンスは、それぞれの配布元を参照してください。

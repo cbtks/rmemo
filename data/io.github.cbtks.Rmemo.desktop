@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
-Name=rmemo
+Name=xmemo
 Name[ja]=メモ
 Comment=マルチタブ テキストエディタ
-Exec=rmemo %F
+Exec=xmemo %F
 Icon=accessories-text-editor
 Terminal=false
 Categories=Utility;TextEditor;

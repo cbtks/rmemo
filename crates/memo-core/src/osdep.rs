@@ -77,7 +77,7 @@ impl Env {
 }
 
 /// メモの保存先。`RMEMO_DIR` が最優先。作成はしない。
-/// 次に Windows は `%APPDATA%\rmemo` (無ければ `~/AppData/Roaming/rmemo`)、それ以外は `~/.rmemo`。
+/// 次に Windows は `%APPDATA%\xmemo` (無ければ `~/AppData/Roaming/xmemo`)、それ以外は `~/.xmemo`。
 pub fn data_dir(os: Os, env: &Env) -> PathBuf {
     if let Some(d) = env.get("RMEMO_DIR") {
         return PathBuf::from(d);
@@ -88,14 +88,14 @@ pub fn data_dir(os: Os, env: &Env) -> PathBuf {
                 Some(a) => PathBuf::from(a),
                 None => env.home.join("AppData").join("Roaming"),
             };
-            base.join("rmemo")
+            base.join("xmemo")
         }
-        Os::Linux => env.home.join(".rmemo"),
+        Os::Linux => env.home.join(".xmemo"),
     }
 }
 
 /// `mermaid.min.js` などの置き場所 (ローカルのデータ)。作成はしない。
-/// Windows は `%LOCALAPPDATA%\rmemo`、それ以外は `${XDG_DATA_HOME:-~/.local/share}/rmemo`。
+/// Windows は `%LOCALAPPDATA%\xmemo`、それ以外は `${XDG_DATA_HOME:-~/.local/share}/xmemo`。
 pub fn local_data_dir(os: Os, env: &Env) -> PathBuf {
     let base = match os {
         Os::Windows => match env.get("LOCALAPPDATA") {
@@ -112,7 +112,7 @@ pub fn local_data_dir(os: Os, env: &Env) -> PathBuf {
             }
         },
     };
-    base.join("rmemo")
+    base.join("xmemo")
 }
 
 /// 二重起動の防止などのソケット用のディレクトリ。Linux は `$XDG_RUNTIME_DIR`。
@@ -249,7 +249,7 @@ mod tests {
     #[test]
     fn data_dir_windows() {
         let env = home(Path::new("/h")).with("APPDATA", "/t");
-        assert_eq!(data_dir(WIN, &env), Path::new("/t/rmemo"));
+        assert_eq!(data_dir(WIN, &env), Path::new("/t/xmemo"));
     }
 
     // test_data_dir_windows_fallback
@@ -257,7 +257,7 @@ mod tests {
     fn data_dir_windows_fallback() {
         assert_eq!(
             data_dir(WIN, &home(Path::new("/h"))),
-            Path::new("/h/AppData/Roaming/rmemo")
+            Path::new("/h/AppData/Roaming/xmemo")
         );
     }
 
@@ -265,7 +265,7 @@ mod tests {
     #[test]
     fn data_dir_linux() {
         let env = home(Path::new("/h")).with("APPDATA", "ignored");
-        assert_eq!(data_dir(LIN, &env), Path::new("/h/.rmemo"));
+        assert_eq!(data_dir(LIN, &env), Path::new("/h/.xmemo"));
     }
 
     // test_data_dir_does_not_create
@@ -280,7 +280,7 @@ mod tests {
     #[test]
     fn local_data_dir_windows() {
         let env = home(Path::new("/h")).with("LOCALAPPDATA", "/t");
-        assert_eq!(local_data_dir(WIN, &env), Path::new("/t/rmemo"));
+        assert_eq!(local_data_dir(WIN, &env), Path::new("/t/xmemo"));
     }
 
     // test_local_data_dir_windows_fallback
@@ -288,7 +288,7 @@ mod tests {
     fn local_data_dir_windows_fallback() {
         assert_eq!(
             local_data_dir(WIN, &home(Path::new("/h"))),
-            Path::new("/h/AppData/Local/rmemo")
+            Path::new("/h/AppData/Local/xmemo")
         );
     }
 
@@ -296,16 +296,16 @@ mod tests {
     #[test]
     fn local_data_dir_linux() {
         let env = home(Path::new("/h")).with("XDG_DATA_HOME", "/t");
-        assert_eq!(local_data_dir(LIN, &env), Path::new("/t/rmemo"));
+        assert_eq!(local_data_dir(LIN, &env), Path::new("/t/xmemo"));
         let env = home(Path::new("/other")).with("HOME", "/t");
         assert_eq!(
             local_data_dir(LIN, &env),
-            Path::new("/t/.local/share/rmemo")
+            Path::new("/t/.local/share/xmemo")
         );
         // HOME も無ければ Env の home
         assert_eq!(
             local_data_dir(LIN, &home(Path::new("/h"))),
-            Path::new("/h/.local/share/rmemo")
+            Path::new("/h/.local/share/xmemo")
         );
     }
 
@@ -355,6 +355,6 @@ mod tests {
     #[test]
     fn empty_env_values_are_ignored() {
         let env = Env::new("/h").with("RMEMO_DIR", "").with("APPDATA", "");
-        assert_eq!(data_dir(WIN, &env), Path::new("/h/AppData/Roaming/rmemo"));
+        assert_eq!(data_dir(WIN, &env), Path::new("/h/AppData/Roaming/xmemo"));
     }
 }

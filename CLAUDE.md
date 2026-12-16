@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-rmemo は、Python 製のテキストエディタ memo (cbtks/memo) を Rust と Slint で作り直したもの。Ubuntu (Wayland) と Windows 11 で動く。利用者向けの説明は `README.md`。設計の経緯と、元の版との違いの記録は `docs/issue/1/PLANS.md` (進捗ログ) と `docs/issue/1/WINDOWS-REPORT.md`。リモートのファイル (remote-ssh) は `docs/issue/2/PLANS.md`。
+rmemo (リポジトリと crate の名前。実行ファイルと画面に出る名前は xmemo) は、Python 製のテキストエディタ memo (cbtks/memo) を Rust と Slint で作り直したもの。Ubuntu (Wayland) と Windows 11 で動く。利用者向けの説明は `README.md`。設計の経緯と、元の版との違いの記録は `docs/issue/1/PLANS.md` (進捗ログ) と `docs/issue/1/WINDOWS-REPORT.md`。リモートのファイル (remote-ssh) は `docs/issue/2/PLANS.md`。
 
 ## コマンド
 
@@ -17,8 +17,8 @@ rmemo は、Python 製のテキストエディタ memo (cbtks/memo) を Rust と
 
 ## 実際のデータに触れない
 
-- データの場所は `~/.rmemo` (Windows は `%APPDATA%\rmemo`)。Python 版の `~/.memo` もある。テストでも手動の確認でも、これらに触れない。
-- テストは `RMEMO_DIR` (または `osdep::Env` の `with("RMEMO_DIR", ...)`) を一時ディレクトリに向ける。`~/.rmemo` を読み書きするテストを書かない。`error.log` への書き込みはテスト中は無効 (`cfg(not(test))`)。
+- データの場所は `~/.xmemo` (Windows は `%APPDATA%\xmemo`)。名前を変える前の古い場所 `~/.rmemo` (Windows は `%APPDATA%\rmemo`) と、Python 版の `~/.memo` もある。テストでも手動の確認でも、これらに触れない。
+- テストは `RMEMO_DIR` (または `osdep::Env` の `with("RMEMO_DIR", ...)`) を一時ディレクトリに向ける。`~/.xmemo` や古い `~/.rmemo` を読み書きするテストを書かない。`error.log` への書き込みはテスト中は無効 (`cfg(not(test))`)。
 - 手動で試すときも `RMEMO_DIR=$(mktemp -d) cargo run -p rmemo --` のように隔離する。二重起動の防止は `RMEMO_SINGLE_INSTANCE=0` で切れる。
 - リモートのテストは `~/.ssh` と本物の ssh-agent に触れない。`Env` の `home` を一時ディレクトリにし、`SSH_AUTH_SOCK` を持たせず、`RemoteOptions.use_agent = false` にする。接続先は `memo-core` の `testkit` のサーバー (ループバック) だけ。手動でリモートを試すときも、利用者の了承が無ければ、一時ディレクトリを `HOME` にする。
 - 環境変数: `RMEMO_DIR` (データの場所)、`RMEMO_SINGLE_INSTANCE`、`RMEMO_DEBUG=1` (キーの記録を `error.log` に書く)。
@@ -63,7 +63,7 @@ rmemo は、Python 製のテキストエディタ memo (cbtks/memo) を Rust と
 | `localfs` | ローカルのファイルの一覧と、ダイアログ用の補助 |
 | `filedialog` | ファイルのダイアログのモデル (ローカルとリモートのタブ。GUI に依存しない) |
 
-### `crates/rmemo` (Slint の UI と実行ファイル)
+### `crates/rmemo` (Slint の UI と実行ファイル `xmemo`)
 
 | ファイル | 内容 |
 |---|---|

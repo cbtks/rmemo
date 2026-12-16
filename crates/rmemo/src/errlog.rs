@@ -2,7 +2,7 @@
 //!
 //! Windows の GUI アプリ (`windows_subsystem = "windows"`) には標準エラー出力が無く、パニックや
 //! エラーが見えない。そのため、記録は両方の OS で、標準エラー出力 (あれば) と、データの場所の
-//! `error.log` (Windows は `%APPDATA%\rmemo\error.log`) へ追記する。ファイルは `MAX_BYTES` を超えたら、
+//! `error.log` (Windows は `%APPDATA%\xmemo\error.log`) へ追記する。ファイルは `MAX_BYTES` を超えたら、
 //! 後ろの `KEEP_BYTES` だけ残して縮める。`RMEMO_DEBUG=1` のときは、キーの記録も書く。
 //! ここでは決してパニックしない。
 
