@@ -1,9 +1,9 @@
-import { Pal } from "globals.slint";
+import { Pal, FileRow } from "globals.slint";
 import { ListView, ComboBox } from "std-widgets.slint";
 
 // 一覧 (ローカルとリモートのタブで同じ作り)。
 component FileRows inherits Rectangle {
-    in property <[string]> rows;
+    in property <[FileRow]> rows;
     in property <int> selected: -1;
     out property <bool> has-focus: fs.has-focus;
     callback row-clicked(int);
@@ -34,10 +34,19 @@ component FileRows inherits Rectangle {
                 height: 24px;
                 background: i == root.selected ? Pal.sel-bg : (row-ta.has-hover ? Pal.close-hot-bg : transparent);
 
-                Text {
+                Image {
                     x: 8px;
-                    width: parent.width - 16px;
-                    text: r;
+                    y: (parent.height - self.height) / 2;
+                    width: 16px;
+                    height: 16px;
+                    source: r.is-dir ? @image-url("icons/folder.svg") : @image-url("icons/file.svg");
+                    colorize: r.is-dir ? Pal.icon-dir : Pal.icon-file;
+                }
+
+                Text {
+                    x: 30px;
+                    width: parent.width - 38px;
+                    text: r.text;
                     color: Pal.fg;
                     overflow: elide;
                     wrap: no-wrap;
@@ -73,7 +82,7 @@ export component FileDialog inherits Rectangle {
     in property <[string]> drives;
     in-out property <int> drive-index: -1;
     in-out property <string> dir;
-    in property <[string]> rows;
+    in property <[FileRow]> rows;
     in property <int> selected: -1;
     in-out property <string> name;
     in property <bool> type-visible;

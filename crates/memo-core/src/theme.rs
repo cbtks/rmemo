@@ -89,6 +89,10 @@ pub struct Palette {
     /// 変換中の今の文節の背景。元の表には無い。ライトは選択色と同じ。ダークは選択色だと
     /// 変換中の下地と見分けにくいので、明るい青にする。
     pub clause_bg: Rgb,
+    /// ファイルのダイアログの一覧のフォルダーのアイコン。元の表には無い。Slint 版で追加した。
+    pub icon_dir: Rgb,
+    /// ファイルのダイアログの一覧のファイルのアイコン。元の表には無い。Slint 版で追加した。
+    pub icon_file: Rgb,
 }
 
 /// ライトの配色。
@@ -117,6 +121,8 @@ pub const LIGHT: Palette = Palette {
     search_hit_bg: 0xffe58f,
     preedit_bg: 0xfff3b0,
     clause_bg: 0xb5d5ff,
+    icon_dir: 0xc98a00,
+    icon_file: 0x6a6a6a,
 };
 
 /// ダークの配色。
@@ -145,6 +151,8 @@ pub const DARK: Palette = Palette {
     search_hit_bg: 0x613214,
     preedit_bg: 0x3c3c2c,
     clause_bg: 0x3f78b8,
+    icon_dir: 0xe0b050,
+    icon_file: 0xb0b0b0,
 };
 
 /// 暗いか明るいかに応じた配色。

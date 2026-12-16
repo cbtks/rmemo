@@ -1,5 +1,5 @@
 import { Palette } from "std-widgets.slint";
-import { RowData, TabItem, Pal, MenuRow } from "globals.slint";
+import { RowData, TabItem, Pal, MenuRow, FileRow } from "globals.slint";
 import { EditorView } from "editorview.slint";
 import { TabBar } from "tabbar.slint";
 import { ModalDialog, SecretDialog } from "dialog.slint";
@@ -7,7 +7,7 @@ import { FontDialog } from "fontdlg.slint";
 import { FileDialog } from "filedialog.slint";
 import { HelpWindow, AboutWindow, SystemProbe } from "subwindows.slint";
 
-export { RowData, TabItem, Pal, MenuRow, HelpWindow, AboutWindow, SystemProbe }
+export { RowData, TabItem, Pal, MenuRow, FileRow, HelpWindow, AboutWindow, SystemProbe }
 
 // 上から、メニューバー、タブの帯、編集領域、ミニバッファ、ステータスバー。
 export component MainWindow inherits Window {
@@ -150,7 +150,7 @@ export component MainWindow inherits Window {
     in property <[string]> fd-drives;
     in-out property <int> fd-drive-index: -1;
     in-out property <string> fd-dir;
-    in property <[string]> fd-rows;
+    in property <[FileRow]> fd-rows;
     in property <int> fd-sel: -1;
     in-out property <string> fd-name;
     in property <bool> fd-type-visible;

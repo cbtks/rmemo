@@ -105,8 +105,13 @@ impl T {
             .ui
             .get_fd_rows()
             .iter()
-            .map(|s| s.to_string())
+            .map(|r| r.text.to_string())
             .collect()
+    }
+
+    /// 一覧の各行の `is-dir`。
+    fn is_dirs(&self) -> Vec<bool> {
+        self.f.ui.get_fd_rows().iter().map(|r| r.is_dir).collect()
     }
 
     fn visible(&self) -> bool {
@@ -803,6 +808,10 @@ impl RT {
         self.t.rows()
     }
 
+    fn is_dirs(&self) -> Vec<bool> {
+        self.t.is_dirs()
+    }
+
     fn status(&self) -> String {
         self.t.status()
     }
@@ -915,19 +924,27 @@ fn remote_tab_connect_lists_home_and_navigates() {
 }
 
 #[test]
-fn remote_parent_of_root_is_root() {
+fn remote_root_has_no_parent_row() {
     let rt = RT::new();
+    rt.rwrite("a.txt", "a\n"); // サーバーの / の下に home ができる
     rt.open(Some(PlaceTab::Remote));
     rt.set_host("test");
     rt.set_dir("/");
     rt.go();
     rt.settle();
     assert_eq!(rt.status(), "test: /");
+    assert_eq!(rt.rows()[0], "home/"); // 根には .. が無い
+    assert!(!rt.rows().contains(&"..".to_string()));
+    // 下へ移ると先頭に .. が出て、開くと / に戻る
+    rt.activate(0);
+    rt.settle();
+    assert_eq!(rt.dir(), "/home");
     assert_eq!(rt.rows()[0], "..");
     rt.activate(0);
     rt.settle();
     assert_eq!(rt.dir(), "/");
     assert_eq!(rt.status(), "test: /");
+    assert_eq!(rt.rows()[0], "home/");
     rt.cancel();
 }
 
@@ -1721,4 +1738,28 @@ fn double_click_on_a_remote_row_enters_directory_and_opens_file() {
     rt.double_click(2);
     assert!(!rt.visible());
     assert_eq!(rt.results(), [rt.remote("top.txt")]);
+}
+
+#[test]
+fn local_rows_mark_directories_for_icons() {
+    let rt = RT::new();
+    rt.t.file("sub/inner.txt");
+    rt.t.file("top.txt");
+    rt.open(Some(PlaceTab::Local));
+    // .. とフォルダーは true、ファイルは false
+    assert_eq!(rt.rows().len(), 3);
+    assert_eq!(rt.is_dirs(), [true, true, false]);
+}
+
+#[test]
+fn remote_rows_mark_directories_for_icons() {
+    let rt = RT::new();
+    rt.rwrite("sub/inner.txt", "i\n");
+    rt.rwrite("top.txt", "t\n");
+    rt.open(Some(PlaceTab::Remote));
+    rt.set_host("test");
+    rt.connect();
+    rt.settle();
+    assert_eq!(rt.rows(), ["..", "sub/", "top.txt"]);
+    assert_eq!(rt.is_dirs(), [true, true, false]);
 }

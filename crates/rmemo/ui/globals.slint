@@ -53,6 +53,14 @@ export global Pal {
     in property <color> hit-bg: #ffe58f;
     in property <color> pre-bg: #e8f0ff;
     in property <color> clause-bg: #b5d5ff;
+    in property <color> icon-dir: #c98a00;
+    in property <color> icon-file: #6a6a6a;
+}
+
+// ファイルのダイアログの一覧の 1 行 (Rust が作る)。
+export struct FileRow {
+    text: string,
+    is-dir: bool,
 }
 
 // メニューの 1 行 (Rust が作る)。

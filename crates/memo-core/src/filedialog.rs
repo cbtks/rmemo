@@ -70,8 +70,17 @@ impl Kind {
     }
 }
 
-/// 一覧の 1 行 (名前、ディレクトリか)。先頭は `..`。
+/// 一覧の 1 行 (名前、ディレクトリか)。根でなければ、先頭は `..`。
 pub type Row = (String, bool);
+
+/// 一覧の行を作る。`parent` なら先頭に `..` を付ける (根では付けない)。
+fn with_parent_row(parent: bool, entries: impl IntoIterator<Item = Row>) -> Vec<Row> {
+    parent
+        .then(|| ("..".to_string(), true))
+        .into_iter()
+        .chain(entries)
+        .collect()
+}
 
 /// 決めたり、一覧を開いたりした結果。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -299,8 +308,8 @@ impl FileDialog {
             &self.rshown
         }
     }
-    /// 一覧の表示用の文字列 (ディレクトリは末尾に区切りの文字。`..` は付けない)。
-    /// リモートは `/`。
+    /// 一覧の表示用の文字列。ディレクトリは末尾に区切りの文字を付ける (リモートは `/`)。
+    /// 先頭の `..` (根では無い) には、区切りを付けない。
     pub fn display_rows(&self) -> Vec<String> {
         let sep = if self.tab == PlaceTab::Local {
             if self.os == Os::Windows { '\\' } else { '/' }
@@ -556,13 +565,12 @@ impl FileDialog {
                 return false;
             }
         };
-        self.shown = std::iter::once(("..".to_string(), true))
-            .chain(
-                entries
-                    .into_iter()
-                    .map(|Entry { name, is_dir }| (name, is_dir)),
-            )
-            .collect();
+        self.shown = with_parent_row(
+            !localfs::is_root(self.os, &d),
+            entries
+                .into_iter()
+                .map(|Entry { name, is_dir }| (name, is_dir)),
+        );
         let s = d.to_string_lossy().into_owned();
         self.dir_text = s.clone();
         self.drive = localfs::drive_of(self.os, &s);
@@ -599,14 +607,8 @@ impl FileDialog {
         };
         if is_dir {
             let target = if name == ".." {
-                // ドライブの根 (UNC の \\server\share\ を含む) ではそのまま
-                let cs = cwd.to_string_lossy().to_lowercase();
-                let root = localfs::drive_of(self.os, &cs).to_lowercase();
-                if !root.is_empty() && cs == root {
-                    cwd
-                } else {
-                    cwd.parent().map_or(cwd.clone(), Path::to_path_buf)
-                }
+                // 根では `..` の行が無いので、ここへは来ない
+                cwd.parent().map_or(cwd.clone(), Path::to_path_buf)
             } else {
                 cwd.join(&name)
             };
@@ -767,9 +769,7 @@ impl FileDialog {
         match res {
             Err(e) => self.set_status(PlaceTab::Remote, e),
             Ok((cwd, entries)) => {
-                self.rshown = std::iter::once(("..".to_string(), true))
-                    .chain(entries)
-                    .collect();
+                self.rshown = with_parent_row(cwd != "/", entries);
                 self.rdir_text = cwd.clone();
                 self.listed_spec = Some(req.spec.clone());
                 self.set_status(PlaceTab::Remote, format!("{}: {cwd}", req.base.host));
@@ -1305,6 +1305,21 @@ mod tests {
     }
 
     #[test]
+    fn local_root_has_no_parent_row() {
+        let t = t();
+        t.dir("sub");
+        let mut d = t.dlg(Mode::Open, "");
+        // 本物の根 (読むだけ。両方の OS で通る)
+        let root = t.work.ancestors().last().unwrap().to_path_buf();
+        assert!(d.list_local(Some(root.to_str().unwrap())));
+        assert!(!names(&d).contains(&"..".to_string()));
+        assert!(localfs::is_root(Os::Linux, d.cwd().unwrap()));
+        // 根でなければ、先頭は ..
+        assert!(d.list_local(Some(t.work.to_str().unwrap())));
+        assert_eq!(names(&d).first().map(String::as_str), Some(".."));
+    }
+
+    #[test]
     fn tab_names_and_cycle() {
         let t = t();
         let mut d = t.dlg(Mode::Open, "");
@@ -1742,8 +1757,7 @@ mod tests {
         assert_eq!(d.activate(0), Outcome::List("/home".into())); // ..
         assert_eq!(d.activate(9), Outcome::Stay);
         list(&mut d, "/", &[("etc", true)]);
-        assert_eq!(d.activate(0), Outcome::List("/".into())); // / の親は /
-        assert_eq!(d.activate(1), Outcome::List("/etc".into()));
+        assert_eq!(d.activate(0), Outcome::List("/etc".into())); // / には .. が無い
         list(&mut d, "/home", &[("top.txt", false)]);
         let Outcome::Done(DocPath::Remote(l)) = d.activate(1) else {
             panic!("決まらない")
@@ -1751,6 +1765,20 @@ mod tests {
         assert_eq!(l, rloc("/home/top.txt"));
         let p = d.last_place();
         assert_eq!((p.tab, p.dir.as_deref()), (PlaceTab::Remote, Some("/home")));
+    }
+
+    #[test]
+    fn remote_root_has_no_parent_row() {
+        let t = t();
+        let mut d = rdlg(&t, Mode::Open, "");
+        list(&mut d, "/", &[("etc", true), ("a.txt", false)]);
+        assert_eq!(rnames(&d), ["etc", "a.txt"]);
+        assert_eq!(d.activate(0), Outcome::List("/etc".into()));
+        list(&mut d, "/", &[]);
+        assert!(d.shown().is_empty());
+        assert_eq!(d.activate(0), Outcome::Stay);
+        list(&mut d, "/etc", &[]);
+        assert_eq!(rnames(&d), [".."]);
     }
 
     #[test]
