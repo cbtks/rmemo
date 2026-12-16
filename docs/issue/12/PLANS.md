@@ -262,7 +262,7 @@ S2 で測った結果 (Windows 11 10.0.26300、開発者モードでの登録):
   - `RMEMO_DIR` を隔離して起動し、エクスプローラー、見出し、タスクバーにアイコンが出る (メインが見る)。
   - コミットする (`exe とウィンドウにアイコンを付け、版を 1.0.0 にする (#12)`)。
 
-### S6. パッケージ版への対応 (memo-core と rmemo)  [~] 実行中
+### S6. パッケージ版への対応 (memo-core と rmemo)  [x] 完了
 - 担当: general-purpose
 - 依存: S3、S3b
 - 対象: `crates/memo-core/src/osdep.rs`、`crates/memo-core/Cargo.toml` (windows-sys の feature `Win32_Storage_Packaging_Appx`)、`crates/rmemo/src/preview_ui.rs`、`crates/rmemo/src/fileops.rs` (保存の後の知らせ)
@@ -274,7 +274,7 @@ S2 で測った結果 (Windows 11 10.0.26300、開発者モードでの登録):
   - テスト (Linux でも動く形): ファミリ名あり / なし × `RMEMO_DIR` あり / なし × Windows / Linux での 3 つの場所、別のパッケージのファミリ名を無視、二重起動の宛先がパッケージ版と自分でビルドした版で違うこと。振り替えの判定の表 (大文字小文字の違い、`\\?\`、普通の場所、自分の `LocalCache` への意図した保存、別のパッケージの `LocalCache`、パッケージ版でないとき)。
 - 完了条件: `cargo test -p memo-core osdep`、`cargo test -p memo-core instance`、`cargo test -p memo-core textio`、`cargo test -p rmemo preview`、fmt、clippy が通る。コミットする (`パッケージ (MSIX) として動くときの場所に対応 (#12)`)。
 
-### S7. マニフェスト、画像、作成のスクリプト  [ ] 未着手
+### S7. マニフェスト、画像、作成のスクリプト  [~] 実行中
 - 担当: general-purpose
 - 依存: S5、S6
 - 対象: `packaging/msix/` (新規: `Package.appxmanifest`、`Assets/`、`package.ps1`、`about.toml`、`about.hbs`)
@@ -395,6 +395,7 @@ S2 で測った結果 (Windows 11 10.0.26300、開発者モードでの登録):
 - 2026-12-17 S4: `xmemo.svg` と、それから作った PNG 6 つと ICO を足した。`cargo test -p rmemo ico_` の 2 件が PASS。
 - 2026-12-17 S5: exe のアイコンと版の情報 (1.0.0、xmemo) を確かめた。見出しのアイコンも出る。exe は `VCRUNTIME140.dll` を要らなくなった。rmemo の 324 件が PASS。Makefile と CI の変更は Ubuntu の CI で確かめる。
 - 2026-12-17 別件を発見: 開発機 (Intel UHD Graphics、ドライバー 32.0.101.7088) で、ウィンドウの中が白いまま描画されない。OpenGL (femtovg) の既定の描画で毎回起き、`SLINT_BACKEND=winit-software` では出ない。今回の変更の前のビルド (2026-12-16 23:40 の `rmemo.exe`) でも 3 回とも起きるので、この issue の変更が原因ではない。大きさを変えても直らない。エクスプローラーから起動しても同じ。`error.log` には何も出ない。rviewer の #4 に似る。扱いは利用者に確認する。
+- 2026-12-17 S6: パッケージ版のデータ、`mermaid.min.js`、プレビューの場所と、振り替えられた保存の知らせを実装した。知らせは、ステータスバーで後ろが切れても要点が残るように「別の場所に保存してください。」から始める。`RMEMO_DIR` が効くのはデータの場所だけで、今までと同じ。限界: 閉じる、終了の途中の保存では知らせを読めない。`%LOCALAPPDATA%` が短い名前やリンクのときは検出できない。全件のテストと clippy が通った。実際の動きは S9 で確かめる。
 
 ## 改訂履歴
 

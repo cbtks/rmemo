@@ -1044,6 +1044,14 @@ mod tests {
             mermaid_local_path(Os::Windows, &env),
             Path::new("/local/xmemo/mermaid.min.js")
         );
+        // パッケージ (MSIX) 版
+        let env = env.with_package_family("cbtks.xmemo_0123456789abc");
+        assert_eq!(
+            mermaid_local_path(Os::Windows, &env),
+            Path::new(
+                "/local/Packages/cbtks.xmemo_0123456789abc/LocalCache/Local/xmemo/mermaid.min.js"
+            )
+        );
     }
 
     #[test]

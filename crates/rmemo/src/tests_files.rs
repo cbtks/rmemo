@@ -18,6 +18,7 @@ use slint::{ComponentHandle, LogicalSize};
 
 use crate::app::App;
 use crate::dialogs::{Choice, Dialogs, SlintDialogs};
+use crate::fileops::redirected_message;
 use crate::tests::{Fixture, setup, setup_in, setup_with};
 
 impl Fixture {
@@ -402,6 +403,97 @@ fn cp932_open_message_keep_encoding_and_replacement_count() {
     f.cmd("save");
     assert_eq!(fs::read(&q).unwrap(), "え\n".as_bytes());
     assert_eq!(f.echo(), format!("保存しました: {}", q.display()));
+}
+
+// ---- パッケージ (MSIX) 版の、振り替えられた保存の知らせ ----
+
+#[test]
+fn redirected_message_keeps_save_details() {
+    const HEAD: &str = "別の場所に保存してください。";
+    const TAIL: &str = "Store 版専用の場所に入り、ほかのアプリから見えず、\
+        アンインストールで消えます: /a/b.txt";
+    for (replaced, to_utf8, saved) in [
+        (0, false, ""),
+        (
+            2,
+            false,
+            "Shift_JIS で表せない文字 2 個を ＿ に置き換えて保存しました。",
+        ),
+        (0, true, "UTF-8 で保存しました。"),
+    ] {
+        assert_eq!(
+            redirected_message(Path::new("/a/b.txt"), replaced, to_utf8),
+            format!("{HEAD}{saved}{TAIL}")
+        );
+    }
+}
+
+/// `link` を `dir` に向ける。Windows は、権限の要らないジャンクションを使う。
+fn link_dir(dir: &Path, link: &Path) {
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(dir, link).unwrap();
+    #[cfg(windows)]
+    {
+        let out = std::process::Command::new("cmd")
+            .args(["/d", "/c", "mklink", "/J"])
+            .args([link, dir])
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+    }
+}
+
+// Windows の振り替えの代わりに、`LocalCache` の中を指すリンクを使う
+#[test]
+fn package_save_into_local_cache_is_reported() {
+    const FAMILY: &str = "cbtks.xmemo_0123456789abc";
+    let d = tmp();
+    let cache = d.path().join("Packages").join(FAMILY).join("LocalCache");
+    let (real, link, normal) = (
+        cache.join("Roaming"),
+        d.path().join("Roaming"),
+        d.path().join("docs"),
+    );
+    fs::create_dir_all(&real).unwrap();
+    fs::create_dir(&normal).unwrap();
+    link_dir(&real, &link);
+    // canonicalize の結果と比べるので、一時ディレクトリも実際の場所にする (短い名前などを避ける)
+    let local = fs::canonicalize(d.path()).unwrap();
+
+    let f = setup();
+    let write = |q: &Path| {
+        f.set_text("x");
+        f.dialogs.answer_save(Some(q));
+        f.cmd("write-file");
+        assert_eq!(fs::read(q).unwrap(), b"x");
+        f.echo()
+    };
+    let plain = |q: &Path| format!("保存しました: {}", q.display());
+    f.run(|a| {
+        a.os = Os::Windows;
+        a.env = a.env.clone().with("LOCALAPPDATA", local.to_str().unwrap());
+    });
+    // パッケージ版でなければ、今までと同じ
+    let q = link.join("a.txt");
+    assert_eq!(write(&q), plain(&q));
+
+    f.run(|a| a.env = a.env.clone().with_package_family(FAMILY));
+    let q = link.join("b.txt");
+    assert_eq!(write(&q), redirected_message(&q, 0, false));
+    // 上書きでも知らせる
+    f.set_text("y");
+    f.cmd("save");
+    assert_eq!(f.echo(), redirected_message(&q, 0, false));
+    // 普通の場所と、意図して `LocalCache` に保存したとき
+    for q in [
+        normal.join("c.txt"),
+        local
+            .join(real.strip_prefix(d.path()).unwrap())
+            .join("d.txt"),
+    ] {
+        assert_eq!(write(&q), plain(&q));
+    }
 }
 
 #[test]

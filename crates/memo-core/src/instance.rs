@@ -808,6 +808,16 @@ mod tests {
         assert_eq!(a1, a3);
     }
 
+    // パッケージ (MSIX) 版と自分でビルドした版は、別のアプリとして同時に動く
+    #[test]
+    fn address_differs_by_package() {
+        let mut c = windows_config("", "u");
+        c.env = c.env.with("APPDATA", "C:/r").with("LOCALAPPDATA", "C:/l");
+        let plain = address(&c).unwrap();
+        c.env = c.env.with_package_family("cbtks.xmemo_0123456789abc");
+        assert_ne!(address(&c).unwrap(), plain);
+    }
+
     #[test]
     fn user_name_sanitized() {
         let a = address(&windows_config("C:/x", "日本 語/..\\x")).unwrap();

@@ -798,6 +798,31 @@ fn preview_dir_removed_on_quit() {
     assert!(!dir.exists());
 }
 
+// パッケージ (MSIX) 版は、自分のデータの場所の下 (無ければ作る) に置く
+#[test]
+fn preview_dir_of_package_is_in_local_cache() {
+    let d = tempfile::tempdir().unwrap();
+    let f = setup();
+    f.run(|a| {
+        a.os = memo_core::osdep::Os::Windows;
+        a.env = a
+            .env
+            .clone()
+            .with("LOCALAPPDATA", d.path().to_str().unwrap())
+            .with_package_family("cbtks.xmemo_0123456789abc");
+    });
+    open_md(&f, d.path(), "doc.md", "# a\n");
+    f.cmd("preview-markdown");
+    let dir = f.app.borrow().preview_dir.clone().unwrap();
+    let parent = d
+        .path()
+        .join("Packages/cbtks.xmemo_0123456789abc/LocalCache/Local/xmemo/preview");
+    assert_eq!(dir.parent().unwrap(), parent);
+    assert!(html_of(&f, 0).contains("<h1"));
+    f.cmd("quit");
+    assert!(!dir.exists());
+}
+
 #[test]
 fn preview_default_settings_without_session() {
     let f = setup();
