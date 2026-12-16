@@ -234,18 +234,18 @@ S2 で測った結果 (Windows 11 10.0.26300、開発者モードでの登録):
   - `rg -n '\.rmemo|bin/rmemo|rmemo\.exe'` に残るのが、古い場所と古いファイルの説明だけである。
   - コミットする (`アプリの名前を xmemo に変える (#12)`)。
 
-### S4. アイコンの絵と ICO  [~] 実行中
+### S4. アイコンの絵と ICO  [x] 完了
 - 担当: general-purpose (絵の確認はメイン)
 - 依存: S3、S3b
 - 対象: `crates/rmemo/assets/icons/` (新規: `xmemo.svg`、`xmemo-{16,32,48,64,128,256}.png`、`xmemo.ico`)、`crates/rmemo/src/icon_file.rs` (新規、`#[cfg(test)]`)、`src/main.rs`、`crates/rmemo/Cargo.toml`
 - 作業:
   - 256×256 の SVG を 2〜3 案自作する。rviewer の `rviewer.svg` (角丸の四角に単純な図形) と並べて、そろって見えて区別が付く絵にする。16px で潰れないように、細い線と文字を使わない。
-  - 画像を作る処理は `icon_file.rs` のテストに置く。`RMEMO_UPDATE_ICONS=1` のときだけ、SVG から `resvg` (dev-dependency。`Cargo.lock` にある 0.49 系) で PNG を作り、その PNG から ICO を作る。ICO の部分は rviewer の `icon_file.rs` を写す。
+  - 画像を作る処理は `icon_file.rs` のテストに置く。`RMEMO_UPDATE_ICONS=1` を付けて `cargo test -p rmemo ico_matches` を実行したときだけ、SVG から `resvg` (dev-dependency。`Cargo.lock` にある 0.49 系) で PNG を作り、その PNG から ICO を作る。ICO の部分は rviewer の `icon_file.rs` を写す。
   - テスト: `ico_matches_pngs` (PNG から作った ICO と `xmemo.ico` が一致)、`ico_header` (6 項目、大きさが昇順、範囲が重ならない)。PNG と SVG のバイト単位の比較はしない (描画の端数が環境で変わりうる)。
 - ⏸ 利用者確認: 絵柄 (16、32、256px の PNG を、明るい背景と暗い背景で見せる)
 - 完了条件: 環境変数なしで `cargo test -p rmemo ico_` が PASS。コミットする (`xmemo のアイコンを追加 (#12)`)。
 
-### S5. アイコンの組み込みと版  [ ] 未着手
+### S5. アイコンの組み込みと版  [~] 実行中
 - 担当: general-purpose
 - 依存: S4
 - 対象: `crates/rmemo/build.rs`、`crates/rmemo/Cargo.toml`、`.cargo/config.toml` (新規)、`Cargo.toml`、`Cargo.lock`、`ui/main.slint`、`ui/subwindows.slint`、`src/tests.rs`、`data/io.github.cbtks.Rmemo.desktop`、`Makefile`、`.github/workflows/ci.yml`
@@ -392,6 +392,7 @@ S2 で測った結果 (Windows 11 10.0.26300、開発者モードでの登録):
 - 2026-12-17 S3: 結果を利用者に示し、方式 C を「検出して知らせる」(C3) に決めた。プレビューの HTML は `Temp` でも届く見込みだが、Windows の版で違いうるので、S6 の計画どおりパッケージの実在の場所に置く。
 - 2026-12-17 S3b: 両方の OS で名前と場所を xmemo に変えた。元の memo との違い (実行ファイル名、データの場所) は README に書いた。`cargo test --workspace` は 919 件 PASS (memo-core 598、rmemo 321、ignore 5)。fmt と clippy も通る。Makefile、`.desktop`、CI の変更は、Ubuntu の CI で確かめる。
 - 2026-12-17 S4 (途中): 3 案を明暗の背景で見せ、利用者が A 案 (緑の地に、タブが 2 つ付いた紙) を選んだ。
+- 2026-12-17 S4: `xmemo.svg` と、それから作った PNG 6 つと ICO を足した。`cargo test -p rmemo ico_` の 2 件が PASS。
 
 ## 改訂履歴
 

@@ -37,6 +37,8 @@ windows-sys = { version = "0.61", features = [
 [dev-dependencies]
 memo-core = { path = "../memo-core", features = ["testkit"] }
 i-slint-backend-testing = "=1.19.1"
+# アイコンの PNG を SVG から作る (icon_file.rs)
+resvg = { version = "0.49", default-features = false }
 
 [build-dependencies]
 slint-build = "=1.19.1"
