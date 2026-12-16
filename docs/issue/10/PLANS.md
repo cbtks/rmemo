@@ -155,7 +155,7 @@ SVG は自作する (外部の素材を使わないので、ライセンスの�
     - `double_click_on_a_local_row_...` と `double_click_on_a_remote_row_...` が変更なしで PASS する (モデルを触らない動きの確認)。
 - 完了条件: `cargo test -p rmemo tests_filedialog`、`cargo test -p memo-core theme`、`make lint` が通る。コミットする (`ファイルのダイアログの一覧にアイコンを出す (#10)`)。
 
-### S4. 見た目の確認  [~] 実行中
+### S4. 見た目の確認  [x] 完了
 - 担当: メイン
 - 依存: S3
 - 作業:
@@ -166,19 +166,19 @@ SVG は自作する (外部の素材を使わないので、ライセンスの�
 - ⏸ 利用者確認: アイコンの形と色
 - 完了条件: 利用者が承認し、結果を進捗ログに書いた。
 
-### S5. 全件のテスト  [ ] 未着手
+### S5. 全件のテスト  [x] 完了
 - 担当: メイン
 - 依存: S4
 - 作業: `make lint`、`make test`、`cargo clippy --workspace --all-targets --target x86_64-pc-windows-gnu -- -D warnings` を実行する。
 - 完了条件: すべて通る。失敗があれば原因を特定し、該当のステップに戻る。
 
-### S6. レビュー  [ ] 未着手
+### S6. レビュー  [x] 完了
 - 担当: メイン (`/code-review`)
 - 依存: S5
 - 作業: `main` との差分をレビューし、指摘を直すか、採らない理由を進捗ログに書く。
 - 完了条件: 未対応の指摘が無い。直した場合は S5 をやり直して通る。
 
-### S7. ドキュメント  [ ] 未着手
+### S7. ドキュメント  [x] 完了
 - 担当: メイン
 - 依存: S6
 - 対象: `README.md`
@@ -189,7 +189,7 @@ SVG は自作する (外部の素材を使わないので、ライセンスの�
 
 `CLAUDE.md` は、モジュールの構成が変わらないので直さない。
 
-### S8. PR 発行  [ ] 未着手
+### S8. PR 発行  [~] 実行中
 - 担当: メイン
 - 依存: S7
 - 作業:
@@ -224,6 +224,14 @@ SVG は自作する (外部の素材を使わないので、ライセンスの�
 - 2026-12-16 S1: `main` (161e005) から `feature/issue10-filedialog-icons` を作った。
 - 2026-12-16 S2: `localfs::is_root` を足し、根では `..` の行を作らないようにした (元の memo との違い。元の版は根でも出す)。memo-core の localfs 28 件と filedialog 56 件、rmemo の tests_filedialog 56 件が PASS。`make lint` と windows-gnu の clippy も警告なし。
 - 2026-12-16 S3: 自作の SVG 2 つを `colorize` で描き、行の型を `FileRow` にした (元の memo との違い。元の版は名前だけ)。tests_filedialog 58 件 (ダブルクリックの 2 件は変更なし) と theme 6 件が PASS。`make lint` と windows-gnu の clippy も警告なし。見た目は S4 で確かめる。
+- 2026-12-16 S4: 利用者が Ubuntu で 6 項目 (ライトとダーク、`..`、選択中とホバー、長い名前、根、ダブルクリック) をすべて OK とした。形と色は変更なし。`SLINT_BACKEND=winit-software` での表示は、個別の回答をもらっていない。
+- 2026-12-16 S5: `make test` は memo-core 628 件、rmemo 322 件が PASS (5 件は ignore)。`make lint` と windows-gnu の clippy も警告なし。
+- 2026-12-16 S6: `/code-review` の指摘は 4 件 (すべて nit)。
+  - 直した: `display_rows` のコメントの書き方。
+  - 採らない: リモートの根を `"/"` との一致で見る点 (場所は `RemoteLocation::new` が正規化する)。
+  - 採らない: `is_root` が相対パスを根とみなしうる点 (`resolve_dir` が `abspath` を通すので、必ず絶対パスになる)。
+  - 採らない: テストが `home/` を先頭の行とする点 (サーバーの中身はテストが作るので、並びは決まっている)。
+- 2026-12-16 S7: `README.md` の「元の memo との違い」に、アイコンと根の `..` を書いた。
 
 ## 改訂履歴
 
