@@ -407,6 +407,7 @@ S2 で測った結果 (Windows 11 10.0.26300、開発者モードでの登録):
 - 2026-12-17 S12 (途中): README、CLAUDE.md、PRIVACY.md、STORE.md を書いた (担当のエージェント)。発行元の ID `z197jy3cq298p` は S9 の登録で実物と一致。STORE.md のスクリーンショットの説明と置き場所は、撮った 4 枚 (`target/store-screenshots/`、1582×931、ソフトウェア描画で撮影) に合わせて直した。README のキー表のテストが通る。利用者の確認待ち (説明文、検索語、カテゴリ、プライバシー ポリシー、スクリーンショット)。
 - 2026-12-17 S12: 利用者が確認。カテゴリは開発者ツール。短い説明は利用者の文 (Remote-SSH と Markdown プレビュー、AI agent との対話中の一時メモ) に替え、英語も合わせた。掲載文の残り、プライバシー ポリシー、スクリーンショット 4 枚はそのまま承認。
 - 2026-12-17 S13 (途中): 90431d5 から `.msix` を作り直し、検査用に 7 日で切れる自己署名の写しを作って、利用者が WACK 10.0.26100.9457 を実行した。全体の結果は PASS。不合格は任意の項目「ブロック済みの実行可能ファイル」(OPTIONAL) の 1 件だけ。指摘は CreateProcessW、ShellExecuteW、文字列の `cmd` `cmd.exe` `Reg` への参照。製品のコードは `cmd` を起動しない (`Command::new("cmd")` はテストだけ)。ShellExecuteW は `opener` (ブラウザで開く)、CreateProcessW と `cmd.exe` は Rust の `std::process` から来るもので、runFullTrust のアプリには認定の妨げにならないと見て、直さない。証明書の信頼は外し、証明書と写しは消した (`target/wack/wack-report.xml` だけ残す)。
+- 2026-12-18 S13 (途中): push して PR #13 を作った。CI の `msix` は成功したが、`check` が 2 件失敗した (どちらも S11 の誤り)。Ubuntu の `is_redirected_unc`: Linux の `Path::join` は `\` で終わる `LOCALAPPDATA` にも `/` を足し、比べる形の区切りが二重になっていた → `windows_path_key` で続いた区切りを 1 つにまとめた (表のテストに 2 件追加)。Windows の `is_redirected_through_junction`: CI の一時ディレクトリが短い名前 (`RUNNER~1`) を含み、テストの頼んだ先が合わなかった → テストで頼んだ先を `canonicalize` した形にした。利用者が Ubuntu で `make install` のアイコンと `make lint` を確かめた。
 
 ## 改訂履歴
 

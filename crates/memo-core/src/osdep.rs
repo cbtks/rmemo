@@ -234,15 +234,27 @@ pub fn preview_parent(os: Os, env: &Env, temp_dir: &Path) -> PathBuf {
         .unwrap_or_else(|| temp_dir.to_path_buf())
 }
 
-/// Windows のパスを比べるための形。`\\?\` の接頭辞、区切り、大文字小文字、末尾の区切りの違いをなくす。
-/// Linux 上でもテストできるように、文字列として扱う。
+/// Windows のパスを比べるための形。`\\?\` の接頭辞、区切り、大文字小文字、続いた区切り、
+/// 末尾の区切りの違いをなくす。Linux 上でもテストできるように、文字列として扱う
+/// (Linux の `Path::join` は `\` で終わる値にも `/` を足すので、区切りが続くことがある)。
 fn windows_path_key(p: &Path) -> String {
     let s = p.to_string_lossy().replace('/', "\\").to_lowercase();
     let s = match s.strip_prefix(r"\\?\unc\") {
         Some(rest) => format!(r"\\{rest}"),
         None => s.strip_prefix(r"\\?\").unwrap_or(&s).to_owned(),
     };
-    s.trim_end_matches('\\').to_owned()
+    // UNC の先頭の `\\` は残し、そのあとの続いた区切りを 1 つにする
+    let (head, rest) = match s.strip_prefix(r"\\") {
+        Some(rest) => (r"\\", rest),
+        None => ("", s.as_str()),
+    };
+    let mut key = String::from(head);
+    for c in rest.chars() {
+        if !(c == '\\' && key.ends_with('\\') && key.len() > head.len()) {
+            key.push(c);
+        }
+    }
+    key.trim_end_matches('\\').to_owned()
 }
 
 /// パッケージ版で、保存が自分の `LocalCache` に振り替えられたか。`requested` は頼んだ保存先、
@@ -624,6 +636,18 @@ mod tests {
             ("接頭辞", asked, format!(r"\\?\{inside}"), true),
             ("大文字小文字", asked, inside.to_uppercase(), true),
             ("区切り", asked, inside.replace('\\', "/"), true),
+            (
+                "続いた区切り",
+                asked,
+                inside.replace(r"\LocalCache", r"\/\LocalCache"),
+                true,
+            ),
+            (
+                "意図した保存 (続いた区切り)",
+                &inside.replace(r"\Roaming", r"\\Roaming"),
+                inside.clone(),
+                false,
+            ),
             ("普通の場所", asked, format!(r"\\?\{asked}"), false),
             ("意図した保存", &inside, format!(r"\\?\{inside}"), false),
             (
@@ -736,7 +760,12 @@ mod tests {
         )
         .unwrap();
         assert!(is_redirected(WIN, &env, &t.path().join("a.txt"), &actual));
-        assert!(!is_redirected(WIN, &env, &file, &actual));
+        // 頼んだ先が実際の LocalCache の中なら、振り替えではない。一時ディレクトリは短い名前
+        // (CI の `C:\Users\RUNNER~1\...`) を含むことがあるので、解いた形で頼む
+        let own = std::fs::canonicalize(cache.join("Roaming"))
+            .unwrap()
+            .join("a.txt");
+        assert!(!is_redirected(WIN, &env, &own, &actual));
     }
 
     // ネットワークの場所にある LOCALAPPDATA (canonicalize は `\\?\UNC\` を付ける)
