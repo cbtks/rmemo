@@ -1,7 +1,7 @@
 //! ファイルのダイアログ (`filedialog.rs`、`ui/filedialog.slint`) の結合テスト。
 //! 元の版の `tests/test_tk_filedialog.py` の移植 (規則そのものの表は memo-core の `filedialog` と
 //! `localfs` のテスト)。画面なしで、本物の `SlintDialogs` にキーと callback を送る。
-//! データの場所とホームは一時ディレクトリで、実際の `~/.rmemo` と `~` には触れない。
+//! データの場所とホームは一時ディレクトリで、実際の `~/.xmemo` と `~` には触れない。
 //!
 //! 後半 (`RT`) は、リモートのタブのテスト。テスト用の SFTP サーバー (`memo_core::remote::testkit`) と、
 //! 一時の home だけを使い、実際の `~/.ssh` と `SSH_AUTH_SOCK` には触れない。リモートの操作は

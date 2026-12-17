@@ -3,6 +3,7 @@
 //! 一時ディレクトリに HTML を書き、既定のブラウザで開く。ディレクトリはアプリの 1 回の実行で 1 つ
 //! (初めての M-p で作り、消されていれば作り直す)。終了のときに `cleanup_preview` が消す。
 //! 場所は `$XDG_RUNTIME_DIR` (Linux) があればその下、無ければシステムの一時ディレクトリ。
+//! パッケージ (MSIX) 版は自分のデータの場所の下 (`osdep::preview_parent`)。
 //! 元の版は Chrome を決め打ちしていたが、ここでは既定のブラウザ (`osdep::open_url`) で開く。
 
 use std::path::PathBuf;
@@ -25,13 +26,14 @@ impl App {
         {
             return Ok(d.clone());
         }
+        let parent = osdep::preview_parent(self.os, &self.env, &std::env::temp_dir());
+        // パッケージ版の親は自分のデータの場所なので、無ければ作る
+        if osdep::package_local_cache(self.os, &self.env).is_some() {
+            std::fs::create_dir_all(&parent)?;
+        }
         let b = tempfile::Builder::new()
             .prefix("rmemo-preview-")
-            .tempdir_in(
-                osdep::runtime_dir(self.os, &self.env)
-                    .filter(|d| d.is_dir())
-                    .unwrap_or_else(std::env::temp_dir),
-            )?;
+            .tempdir_in(parent)?;
         let d = b.keep();
         self.preview_dir = Some(d.clone());
         Ok(d)

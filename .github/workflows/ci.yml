@@ -49,8 +49,44 @@ jobs:
         run: |
           desktop-file-validate data/io.github.cbtks.Rmemo.desktop
           make install PREFIX="$RUNNER_TEMP/rmemo-prefix"
-          test -x "$RUNNER_TEMP/rmemo-prefix/bin/rmemo"
+          test -x "$RUNNER_TEMP/rmemo-prefix/bin/xmemo"
           test -f "$RUNNER_TEMP/rmemo-prefix/share/applications/io.github.cbtks.Rmemo.desktop"
+          test -f "$RUNNER_TEMP/rmemo-prefix/share/icons/hicolor/256x256/apps/io.github.cbtks.Rmemo.png"
+          test -f "$RUNNER_TEMP/rmemo-prefix/share/icons/hicolor/scalable/apps/io.github.cbtks.Rmemo.svg"
           make uninstall PREFIX="$RUNNER_TEMP/rmemo-prefix"
-          test ! -e "$RUNNER_TEMP/rmemo-prefix/bin/rmemo"
+          test ! -e "$RUNNER_TEMP/rmemo-prefix/bin/xmemo"
           test ! -e "$RUNNER_TEMP/rmemo-prefix/share/applications/io.github.cbtks.Rmemo.desktop"
+          test ! -e "$RUNNER_TEMP/rmemo-prefix/share/icons/hicolor/256x256/apps/io.github.cbtks.Rmemo.png"
+          test ! -e "$RUNNER_TEMP/rmemo-prefix/share/icons/hicolor/scalable/apps/io.github.cbtks.Rmemo.svg"
+
+  # Microsoft Store 向けの MSIX (署名なし) を作れることを確かめ、成果物として残す
+  msix:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      # check と同じ理由で、手で取得する
+      - name: Checkout (SHA-256 repository)
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "https://x-access-token:${TOKEN}@github.com/${{ github.repository }}.git"
+          git fetch --depth=1 --no-tags origin "${{ github.sha }}"
+          git checkout --detach FETCH_HEAD
+          git remote set-url origin "https://github.com/${{ github.repository }}.git"
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: microsoft/setup-WinAppCli@9288bd0729bd3f71e2ed1b9eb247dc91470b824e # v0.3.0
+        with:
+          version: v0.8.0
+      - run: cargo install cargo-about --version 0.9.3 --locked --features cli
+      - name: Build MSIX
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File packaging\msix\package.ps1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: xmemo-msix
+          path: target/dist/*.msix
+          if-no-files-found: error
+          retention-days: 14

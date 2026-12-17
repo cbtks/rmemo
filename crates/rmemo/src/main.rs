@@ -23,6 +23,8 @@ mod winit_hook;
 mod winos;
 
 #[cfg(test)]
+mod icon_file;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_filedialog;

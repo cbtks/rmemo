@@ -11,8 +11,11 @@ export { RowData, TabItem, Pal, MenuRow, FileRow, HelpWindow, AboutWindow, Syste
 
 // 上から、メニューバー、タブの帯、編集領域、ミニバッファ、ステータスバー。
 export component MainWindow inherits Window {
-    in property <string> window-title: "rmemo";
+    in property <string> window-title: "xmemo";
     title: root.window-title;
+    // ウィンドウのアイコン (テストが読めるよう、property にして結ぶ)
+    out property <image> app-icon: @image-url("../assets/icons/xmemo-256.png");
+    icon: root.app-icon;
     // 固定サイズは使わず、レイアウトから決まる大きさに任せる (推奨は 800x600)。
     preferred-width: 800px;
     preferred-height: 600px;

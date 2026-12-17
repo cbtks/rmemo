@@ -7,7 +7,7 @@
 //! 流れの中でタブは番号 (`Tab::id`) で持つ。確認を待つ間にタブが閉じられても、別のタブと取り違えない。
 //!
 //! 元の版からの違い:
-//! - 「このメモを削除しますか?」の補足は、データの場所の実際のパス (`~/.rmemo` や `%APPDATA%\rmemo` など)
+//! - 「このメモを削除しますか?」の補足は、データの場所の実際のパス (`~/.xmemo` や `%APPDATA%\xmemo` など)
 //!   を出す (元の Ubuntu 版は固定の `~/.memo`、Windows 版は実際のパス)。
 //! - 名前を付けて保存の初めの名前は、Windows ではファイル名に使えない文字も `_` にする (Windows 版と同じ)。
 //! - 名前のあるタブの「名前を付けて保存」は、そのファイルのある場所から始める (Windows 版と同じ)。
@@ -94,6 +94,24 @@ pub fn saved_text(p: &str, replaced: usize, to_utf8: bool) -> String {
     } else {
         format!("保存しました: {p}")
     }
+}
+
+/// パッケージ (MSIX) 版で、保存が自分の `LocalCache` に振り替えられたときのエコー。
+/// `replaced` と `to_utf8` は `saved_message` と同じで、その内容も伝える。
+/// ステータスバーは 1 行で、長いと後ろが切れるので、してほしいことを先に書く。
+pub fn redirected_message(path: &Path, replaced: usize, to_utf8: bool) -> String {
+    let saved = if to_utf8 {
+        "UTF-8 で保存しました。".to_owned()
+    } else if replaced > 0 {
+        format!("Shift_JIS で表せない文字 {replaced} 個を {REPLACEMENT} に置き換えて保存しました。")
+    } else {
+        String::new()
+    };
+    format!(
+        "別の場所に保存してください。{saved}Store 版専用の場所に入り、\
+         ほかのアプリから見えず、アンインストールで消えます: {}",
+        path.display()
+    )
 }
 
 /// 名前を付けて保存の初めの名前 (無名タブの見出しから作る)。`windows` なら、ファイル名に使えない
@@ -428,9 +446,23 @@ impl App {
             remove_quiet(&p);
         }
         let to_utf8 = old_encoding != TextEncoding::Utf8 && encoding == TextEncoding::Utf8;
-        self.set_echo(saved_message(&target, replaced, to_utf8));
+        let message = if self.save_redirected(&target) {
+            redirected_message
+        } else {
+            saved_message
+        };
+        self.set_echo(message(&target, replaced, to_utf8));
         self.save_session_now();
         done(self, true);
+    }
+
+    /// 保存した直後の `target` が、パッケージ (MSIX) の `LocalCache` に振り替えられていたか。
+    /// パッケージ版でなければ何も調べない。実際の場所が分からなければ、振り替えなしとする。
+    fn save_redirected(&self, target: &Path) -> bool {
+        osdep::package_local_cache(self.os, &self.env).is_some()
+            && std::fs::canonicalize(target).is_ok_and(|actual| {
+                osdep::is_redirected(self.os, &self.env, &abspath(target), &actual)
+            })
     }
 
     /// 名前を付けて保存 (ダイアログを出す)。

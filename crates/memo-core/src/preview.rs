@@ -1030,19 +1030,27 @@ mod tests {
         let env = Env::new("/h").with("XDG_DATA_HOME", "/xdg");
         assert_eq!(
             mermaid_local_path(Os::Linux, &env),
-            Path::new("/xdg/rmemo/mermaid.min.js")
+            Path::new("/xdg/xmemo/mermaid.min.js")
         );
         let env = Env::new("/h").with("HOME", "/home/u");
         assert_eq!(
             mermaid_local_path(Os::Linux, &env),
-            Path::new("/home/u/.local/share/rmemo/mermaid.min.js")
+            Path::new("/home/u/.local/share/xmemo/mermaid.min.js")
         );
         let env = Env::new("/h")
             .with("LOCALAPPDATA", "/local")
             .with("XDG_DATA_HOME", "/ignored");
         assert_eq!(
             mermaid_local_path(Os::Windows, &env),
-            Path::new("/local/rmemo/mermaid.min.js")
+            Path::new("/local/xmemo/mermaid.min.js")
+        );
+        // パッケージ (MSIX) 版
+        let env = env.with_package_family("cbtks.xmemo_0123456789abc");
+        assert_eq!(
+            mermaid_local_path(Os::Windows, &env),
+            Path::new(
+                "/local/Packages/cbtks.xmemo_0123456789abc/LocalCache/Local/xmemo/mermaid.min.js"
+            )
         );
     }
 
@@ -1057,7 +1065,7 @@ mod tests {
             };
             let env = Env::new(d.path()).with(key, d.path().to_str().unwrap());
             assert_eq!(mermaid_src(os, &env), MERMAID_CDN);
-            let f = d.path().join("rmemo").join("mermaid.min.js");
+            let f = d.path().join("xmemo").join("mermaid.min.js");
             std::fs::create_dir_all(f.parent().unwrap()).unwrap();
             std::fs::write(&f, "//").unwrap();
             let got = mermaid_src(os, &env);

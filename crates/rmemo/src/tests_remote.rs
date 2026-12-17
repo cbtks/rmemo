@@ -713,7 +713,7 @@ fn open_edit_save_roundtrip() {
     );
     assert_eq!(r.echo(), format!("開きました: {}", loc.display_full()));
     assert_eq!(r.f.ui.get_newline_text(), "CRLF");
-    assert_eq!(r.f.ui.get_window_title(), "rmemo — a.txt");
+    assert_eq!(r.f.ui.get_window_title(), "xmemo — a.txt");
     r.set_text(id, "hello\nthere\n");
     assert!(r.modified(id));
     // C-x C-s

@@ -1,13 +1,13 @@
-# rmemo
+# xmemo
 
 Windows メモ帳風のマルチタブ テキストエディタ [memo](https://github.com/cbtks/memo) を、Rust と [Slint](https://slint.dev/) で作り直したものです。
-Ubuntu (GNOME / Wayland) と Windows 11 で動きます。  
+Ubuntu (GNOME / Wayland) と Windows 11 で動きます。アプリの名前は xmemo、リポジトリの名前は rmemo です。  
 AIとの対話用の一時的なメッセージ編集や、AIの出力する大量のマークダウンを素早くレビューすることを想定した機能セットになっています。
 プログラムの作成・修正には Emacs や VSCode を使う想定です。
 
 - タブを切り替えて複数のテキスト・マークダウンを同時に参照・編集可能
 - ファイル名をつけずに一時的なメッセージの作成が可能  
-  名前を付けていないタブの内容はデータの場所 (Ubuntu は `~/.rmemo/`、Windows は `%APPDATA%\rmemo\`) に自動保存し、次回の起動時にタブとして復元
+  名前を付けていないタブの内容はデータの場所 (Ubuntu は `~/.xmemo/`、Windows は `%APPDATA%\xmemo\`。Microsoft Store 版は別の場所で、アンインストールすると消える。下の「データの場所とセッション」を参照) に自動保存し、次回の起動時にタブとして復元
 
 Windows メモ帳との差異・強化点:
 - キーアサインを Emacs 風に (Windows 風にも切り替え可能)
@@ -51,10 +51,11 @@ Ubuntu 26.04 LTS (Wayland、入力メソッドは fcitx5) で確かめていま�
 
 導入するもの:
 
-- `$(PREFIX)/bin/rmemo`: 実行ファイル (リリースビルド)
-- `$(PREFIX)/share/applications/io.github.cbtks.Rmemo.desktop`: ランチャー用ファイル (名前は `rmemo`、日本語の環境では `メモ (Rust 版)`)
+- `$(PREFIX)/bin/xmemo`: 実行ファイル (リリースビルド)
+- `$(PREFIX)/share/applications/io.github.cbtks.Rmemo.desktop`: ランチャー用ファイル (名前は `xmemo`、日本語の環境では `メモ`)
+- `$(PREFIX)/share/icons/hicolor/<N>x<N>/apps/io.github.cbtks.Rmemo.png` (N は 16、32、48、64、128、256) と `$(PREFIX)/share/icons/hicolor/scalable/apps/io.github.cbtks.Rmemo.svg`: アイコン
 
-アンインストールは次のとおり。データ (`~/.rmemo`) は残ります。
+アンインストールは次のとおり。上のファイルを消します。名前を変える前の `bin/rmemo` があれば、それも消します。データ (`~/.xmemo`) は残ります。
 
 ```
 make uninstall
@@ -64,7 +65,20 @@ make uninstall
 
 ### Windows
 
-Windows 11 (x64) で確かめています。インストーラと署名した exe は用意していないので、自分でビルドします。
+Windows 11 (x64) で確かめています。
+
+#### Microsoft Store から入れる
+
+Microsoft Store で公開する準備をしています (Store のページの URL は、公開した後にここへ足します)。Store 版を使うときは、Rust などのビルドの道具は要りません。
+
+- スタートメニューから起動します。更新は Microsoft Store が行います。
+- エクスプローラーの「プログラムから開く」の候補に、`.txt`、`.md`、`.markdown`、`.log` のファイルで出ます。既定のアプリは変えません。
+- `xmemo` コマンドは `PATH` に入りません。バージョンは「ヘルプ」→「xmemo について」で確かめます。
+- アンインストールは「設定」→「アプリ」→「インストールされているアプリ」から行います。**名前を付けていないタブの内容 (無名メモ) と設定も一緒に消えます。** 残したいメモは、先に「名前を付けて保存」で、ドキュメントなどのフォルダーに保存してください (場所と注意は「データの場所とセッション」の「Microsoft Store 版 (パッケージ版) の場所」)。
+- 自分でビルドした版とはデータの場所が別なので、両方を同時に使えます。データは自動では引き継ぎません (写し方は同じ節)。
+- `%APPDATA%` や `%LOCALAPPDATA%` の直下にファイルを保存すると、Windows がその保存を Store 版専用の場所に振り替えることがあります (「制限事項」)。
+
+#### 自分でビルドする
 
 1. [Git for Windows](https://gitforwindows.org/) を入れる。**2.42 以降**が必要です。このリポジトリは SHA-256 のオブジェクト形式を使っているため、古い git では clone できません。
 2. [rustup](https://rustup.rs/) で Rust の toolchain (stable、MSVC) を入れる。途中で案内される Visual Studio Build Tools (「C++ によるデスクトップ開発」) も入れる。
@@ -76,21 +90,21 @@ Windows 11 (x64) で確かめています。インストーラと署名した ex
    cargo build --release
    ```
 
-4. できた `target\release\rmemo.exe` を、好きな場所に置いて起動する。ファイルを渡すと、そのファイルをタブで開く。すでに rmemo が動いている場合は、新しいウィンドウは作らずに、動いているウィンドウのタブで開く。
+4. できた `target\release\xmemo.exe` を、好きな場所に置いて起動する。ファイルを渡すと、そのファイルをタブで開く。すでに xmemo が動いている場合は、新しいウィンドウは作らずに、動いているウィンドウのタブで開く。
 
    ```
-   .\target\release\rmemo.exe [ファイル...]
+   .\target\release\xmemo.exe [ファイル...]
    ```
 
-コンソールの窓は出ません。ショートカットや「送る」には、この `rmemo.exe` を指定してください。アンインストールは `rmemo.exe` を消すだけです。`%APPDATA%\rmemo` は残るので、保存したタブの内容も含めて消したい場合だけ、このフォルダも削除してください。
+コンソールの窓は出ません。ショートカットや「送る」には、この `xmemo.exe` を指定してください。exe にはアイコンとバージョンの情報が入っています。Visual C++ のランタイムも exe に含めるので、ほかの PC に写しても別に入れる必要はありません (環境変数 `RUSTFLAGS` を設定してビルドすると含まれません)。アンインストールは `xmemo.exe` を消すだけです。`%APPDATA%\xmemo` と `%LOCALAPPDATA%\xmemo` (`mermaid.min.js` を置いた場合) は残るので、保存したタブの内容も含めて消したい場合だけ、このフォルダも削除してください。
 
 ## 使い方
 
 ```
-rmemo [ファイル...]
+xmemo [ファイル...]
 ```
 
-動いている rmemo があれば、ファイルはそのウィンドウのタブで開き、そのウィンドウを前面に出します。この二重起動の防止は、環境変数 `RMEMO_SINGLE_INSTANCE=0` (`false` / `off` / `no` でも同じ) で無効にできます。通信は Ubuntu では `$XDG_RUNTIME_DIR` のソケット、Windows では名前付きパイプを使い、認証します。
+動いている xmemo があれば、ファイルはそのウィンドウのタブで開き、そのウィンドウを前面に出します。この二重起動の防止は、環境変数 `RMEMO_SINGLE_INSTANCE=0` (`false` / `off` / `no` でも同じ) で無効にできます。通信は Ubuntu では `$XDG_RUNTIME_DIR` のソケット、Windows では名前付きパイプを使い、認証します。
 
 環境変数:
 
@@ -262,7 +276,7 @@ M-p (メニューの「表示」→「Markdown をプレビュー」) で、い�
 
 - 対象は、名前が `.md` / `.markdown` のファイルのタブ。無題のタブや他の拡張子では、ステータスバーに `Markdown のファイルではありません (.md / .markdown)` と表示して、何もしない。
 - 未保存の内容も反映する。相対パスの画像は、文書のあるディレクトリを基準に表示する。
-- 一時 HTML は、`rmemo-preview-*` という一時ディレクトリ (Ubuntu は `$XDG_RUNTIME_DIR`、無ければシステムの一時ディレクトリ) に置く。rmemo の終了時に消える。
+- 一時 HTML は、`rmemo-preview-*` という一時ディレクトリ (Ubuntu は `$XDG_RUNTIME_DIR`、無ければシステムの一時ディレクトリ) に置く。Microsoft Store 版は、ブラウザから確実に開けるように、Store 版専用の場所の `LocalCache\Local\xmemo\preview\` の下に置く。どちらも xmemo の終了時に消える。
 - プレビューの明暗はブラウザに従い、アプリの「外観」の設定とは連動しない。自動更新はしないので、編集後は M-p をもう一度押す。
 - 文書に書いた生の HTML タグの扱いは、メニューの「表示」→「プレビューの HTML タグ」で、次の 3 つから選べる。既定は「安全なタグのみHTML表示」。選んだ値は `session.json` に保存する。
   - 「テキスト表示」: HTML タグをすべて文字として表示する。
@@ -271,13 +285,15 @@ M-p (メニューの「表示」→「Markdown をプレビュー」) で、い�
   - どの設定でも、Markdown の記法で書いたリンクの `javascript:` などは無効になる。
 - 各ブロック (見出し、段落、リストの項目、表など) の左に、元の Markdown の開始行の番号を表示する (エディタの行番号と同じ数え方)。メニューの「表示」→「プレビューに行番号を付ける」のチェックを外すと、番号を付けない。コードブロックは、コードの 1 行ずつに番号を付ける。Mermaid の図は、開始行の番号だけを付ける。
 - ` ```mermaid ` のコードブロックは、Mermaid の図として描く。mermaid.js は、次の場所に `mermaid.min.js` があればそれを使い、無ければ CDN (jsDelivr、版は 11.4.1 に固定し、SRI で検証する) から読む。CDN から読むのは、Mermaid を含む文書をプレビューするときだけで、そのときは外部と通信する。読み込めないときは、図にならず原文が表示される。
-  - Ubuntu: `${XDG_DATA_HOME:-~/.local/share}/rmemo/mermaid.min.js`
-  - Windows: `%LOCALAPPDATA%\rmemo\mermaid.min.js`
+  - Ubuntu: `${XDG_DATA_HOME:-~/.local/share}/xmemo/mermaid.min.js`
+  - Windows: `%LOCALAPPDATA%\xmemo\mermaid.min.js`
+  - Windows の Microsoft Store 版: `%LOCALAPPDATA%\Packages\cbtks.xmemo_z197jy3cq298p\LocalCache\Local\xmemo\mermaid.min.js` (アンインストールすると消える)
+  - 環境変数 `RMEMO_DIR` では変わらない。
 - ブラウザを起動できないときは、`ブラウザを起動できません: <理由>` と表示する。一時ファイルを作れないときは、`プレビューを作成できません: <理由>` と表示する。
 
 ### フォント
 
-- メニューの「表示」→「フォント」で、編集領域のフォント (ファミリー) を選べる (導入済みのフォントの一覧から選ぶ、rmemo 自前のダイアログ)。選んだフォントはすべてのタブに反映し、`session.json` に保存する。
+- メニューの「表示」→「フォント」で、編集領域のフォント (ファミリー) を選べる (導入済みのフォントの一覧から選ぶ、xmemo 自前のダイアログ)。選んだフォントはすべてのタブに反映し、`session.json` に保存する。
 - 大きさは、フォントの選択ではなく、拡大・縮小 (C-+ / C-- / C-0) で変える。
 - 既定は、Ubuntu が Noto Sans Mono CJK JP、Windows が BIZ UDゴシック (無ければ BIZ UDGothic、MS ゴシック、MS Gothic の順)。選んだフォントが無いときは、等幅のフォントで代用する。保存した値は書き換えないので、後からフォントを入れて再起動すれば使われる。
 - 等幅でないフォントも選べるが、桁はそろわない。
@@ -313,7 +329,7 @@ SSH のサーバーのファイルを、SFTP で開いて保存できる。Ubunt
   4. ファイルを選んで、開く (または保存する)。
 - ダイアログの中のキー: Return は、接続先の欄なら接続、場所の欄なら移動、一覧なら選んでいる行を開く。Esc と C-g は、このダイアログが始めた接続、一覧の取得、存在の確認が動いていればその操作だけを取り消し (ダイアログは開いたまま)、動いていなければダイアログを閉じる。「キャンセル」のボタンは、操作も取り消して閉じる。このキーはキー表には載せていない。
 - 「リモート」のタブで「名前を付けて保存」を始めると、リモートのファイルのあるディレクトリから始まる。ローカルのファイルなら「ローカル」のタブから始まる。最後に使った接続先とディレクトリは、`session.json` に覚える。
-- ファイルのダイアログは、両方の OS で rmemo 自前のものになった (OS 標準のダイアログは使わない)。
+- ファイルのダイアログは、両方の OS で xmemo 自前のものになった (OS 標準のダイアログは使わない)。
 
 ### 場所の書き方
 
@@ -385,7 +401,8 @@ SSH のサーバーのファイルを、SFTP で開いて保存できる。Ubunt
 
 ## データの場所とセッション
 
-- データの場所は、Ubuntu は `~/.rmemo/`、Windows は `%APPDATA%\rmemo\`。無ければ作る (Ubuntu は 0700)。環境変数 `RMEMO_DIR` を設定すると、別のディレクトリを使う。元の memo (`~/.memo`、`%APPDATA%\memo`) とは別の場所なので、混ざらない。
+- データの場所は、Ubuntu は `~/.xmemo/`、Windows は `%APPDATA%\xmemo\` (Microsoft Store 版は下の「Microsoft Store 版 (パッケージ版) の場所」)。無ければ作る (Ubuntu は 0700)。環境変数 `RMEMO_DIR` を設定すると、別のディレクトリを使う。元の memo (`~/.memo`、`%APPDATA%\memo`) とは別の場所なので、混ざらない。
+- アプリの名前が rmemo だったころのデータの場所 (`~/.rmemo/`、`%APPDATA%\rmemo\`) は読まない。移行はせず、消しもしない。
 - 名前を付けていないタブは、最初に内容が変わったときに `memo-YYYYMMDD-HHMMSS.txt` として保存する。最後の変更から 1 秒後と、終了時にも保存する (LF で書く)。空のままの無名タブにはファイルを作らない。
 - 名前のあるファイルは自動保存しない。変更があるタブは、タブ名の先頭に `*` を付ける。
 - `session.json` に、開いているタブ、アクティブなタブ、カーソル位置、ウィンドウの大きさ、折り返し、拡大率、フォント、外観、キーアサイン、プレビューでの HTML タグの扱いと行番号の設定を保存する。形式は元の memo と互換。
@@ -397,6 +414,29 @@ SSH のサーバーのファイルを、SFTP で開いて保存できる。Ubunt
 - `session.json` が壊れていた場合は、`.bak` に退避して、既定の状態で起動する。
 - 無名タブの名前を付けて保存に成功すると、データの場所のファイルは消える。
 
+### Microsoft Store 版 (パッケージ版) の場所
+
+Store 版 (MSIX のパッケージとして動く版) は、`%LOCALAPPDATA%\Packages\cbtks.xmemo_z197jy3cq298p\LocalCache\` の下を使います。
+
+| | `LocalCache` の下の場所 |
+|---|---|
+| データ (無名メモ `memo-*.txt`、`session.json`、`error.log`) | `Roaming\xmemo\` |
+| `mermaid.min.js` | `Local\xmemo\` |
+| プレビューの一時 HTML (終了時に消える) | `Local\xmemo\preview\` |
+
+- **アンインストールすると、無名メモを含めて、すべて消えます。** 残したいメモは、アンインストールの前に、無名タブを「名前を付けて保存」でドキュメントなどのフォルダーに保存してください (データの場所を直接写しても構いません)。名前を付けて保存したファイルは、アンインストールしても残ります。
+- 環境変数 `RMEMO_DIR` があれば、データはどちらの版もそちらを使います (その場所のものは、アンインストールしても残ります)。`mermaid.min.js` とプレビューの場所は変わりません。
+- 自分でビルドした版 (`%APPDATA%\xmemo`) と、名前を変える前の版 (`%APPDATA%\rmemo`) のデータは引き継ぎません。どちらの場所も、Store 版は読みも消しもしません。使いたいときは、Store 版を 1 回起動して終了し、**両方の xmemo を終了してから**、PowerShell で写します。
+
+  ```
+  $dst = "$env:LOCALAPPDATA\Packages\cbtks.xmemo_z197jy3cq298p\LocalCache\Roaming\xmemo"
+  New-Item -ItemType Directory -Force $dst
+  Copy-Item "$env:APPDATA\xmemo\memo-*.txt" $dst      # 名前を変える前のデータなら $env:APPDATA\rmemo
+  ```
+
+  `memo-*.txt` だけを写すと、`session.json` に載っていない無名メモとして、次の起動で Store 版のタブに足されます。タブの並び、開いていたファイル、設定も引き継ぐときは、`session.json` も写します (Store 版の `session.json` は上書きされます)。
+- 自分でビルドした版と Store 版は、データの場所が違うので、同時に動かしても混ざりません (二重起動の防止も、それぞれで働きます)。
+
 ### タブを閉じるときと終了時の確認
 
 - 名前のあるファイルで変更があるタブを閉じると、`保存` / `保存しない` / `キャンセル` を尋ねる。
@@ -407,11 +447,12 @@ SSH のサーバーのファイルを、SFTP で開いて保存できる。Ubunt
 ## 元の memo との違い
 
 - 元の memo の機能は、すべて移してあります。キーの割り当て、メッセージ、`session.json` の形式は、元の版に合わせています。
-- 実行ファイルは `rmemo`、データの場所は `~/.rmemo` と `%APPDATA%\rmemo`、環境変数は `RMEMO_*`。
+- 実行ファイルは `xmemo`、データの場所は `~/.xmemo` と `%APPDATA%\xmemo`、環境変数は `RMEMO_*`。
+- Windows 向けに Microsoft Store 版 (MSIX) を用意します (元の memo には無い配布の形)。Store 版のデータの場所は別で、アンインストールすると無名メモも消えます (「データの場所とセッション」)。exe とウィンドウには xmemo のアイコンを付け、Ubuntu でも `make install` で同じアイコンを入れます。
 - Ubuntu と Windows で、動きは同じです。違うのは、新しく作る文書の改行コード (Ubuntu は LF、Windows は CRLF)、データの場所、既定のフォント、ローカルの `mermaid.min.js` の場所、二重起動の防止の通信路、クリップボードの改行の扱い (Windows は書くときに CRLF、読むときに LF に戻す) だけです。UTF-8 → Shift_JIS の判定、右クリックで選択範囲を置き換える動き、既定のブラウザでのプレビューは、両方の OS で同じです (元の Ubuntu 版は Chrome 固定でした)。
 - GUI は Slint です。GTK や Tk の部品は使っていません。そのため、次の点が元の版と違います。
   - 編集領域は自前の実装です (undo のまとめ、行番号、検索の強調、表示行単位の C-n / C-p などを自分で持っている)。
-  - フォントの選択は、rmemo 自前のダイアログです。
+  - フォントの選択は、xmemo 自前のダイアログです。
   - キー操作一覧と About は、別のウィンドウで開きます。
   - ◀ ▶ は、GTK 版と同じく今のタブも切り替えます (元の Windows 版は、見える範囲を送るだけでした)。
   - 割り当ての無い Ctrl / Alt + 文字は、両方の OS で入力しません (元の Windows 版と同じ。元の Ubuntu 版は GTK 任せでした)。
@@ -444,10 +485,15 @@ SSH のサーバーのファイルを、SFTP で開いて保存できる。Ubunt
 - C-[ は ESC (Meta) の代わりにならない。元の memo と同じ。
 - `session.json` の先頭に UTF-8 の BOM があると、壊れたものとして扱い、`.bak` に退避して既定の状態で起動する (元の memo と同じ)。手で編集するときは、BOM を付けない。
 - Windows:
-  - IME の変換候補の一覧の色は、システムの外観に従う (rmemo の外観を変えても変わらない)。
+  - IME の変換候補の一覧の色は、システムの外観に従う (xmemo の外観を変えても変わらない)。
   - プルダウンのメニューとメニューバーの色を外観に合わせるために、uxtheme の公開されていない関数 (序数 133 / 135 / 136) と、muda の非公開のメッセージ (201) に頼っている。将来の Windows で無くなったときは、何もせず、システムの外観に従う。
   - Slint (femtovg) とネイティブのメニューバーを組み合わせると、メニューバーを付けたあとに描画面が古い大きさのまま残り、表示とクリックの位置がずれる。これを避けるために、起動直後に 1 回、窓をメニューバーの高さの分だけ高くする (`fit_frame_to_menu`)。Slint を更新したときは、確かめ直す。
   - 二重起動で窓を前面に出すとき、IME の状態を保つために、表示している窓に `show()` を呼び直さない。
+  - **Microsoft Store 版での AppData の下への保存**: Store 版が AppData に書いたファイルの一部を、Windows が Store 版専用の場所 (`%LOCALAPPDATA%\Packages\cbtks.xmemo_z197jy3cq298p\LocalCache\` の下) に振り替える。振り替えられたファイルは、ほかのアプリから元の場所に見えず、Store 版をアンインストールすると消える。Windows 11 の実機で確かめた動きは次のとおり (Windows の版で変わりうる)。
+    - 元の場所に届く: AppData の下の、既にあるフォルダーの中 (`%APPDATA%\<ほかのアプリ>\...` の既存のファイルの上書き、新しいファイル、新しいサブフォルダー)。`%LOCALAPPDATA%\Temp` の中。AppData の外 (ドキュメントなど)。
+    - 振り替えられる: `%APPDATA%` と `%LOCALAPPDATA%` の**直下**のファイル (既存のファイルの上書きを含む) と、直下に新しく作るフォルダー。同じ名前のフォルダーが Store 版専用の場所と元の場所の両方にあるとき。
+    - xmemo は保存の方法を変えず、保存した後に実際の場所を調べる。振り替えられていたら、ステータスバーに `別の場所に保存してください。` で始まる知らせ (`Store 版専用の場所に入り、ほかのアプリから見えず、アンインストールで消えます: <パス>`) を出す。そのときは、名前を付けて保存で AppData の外に保存し直す。
+    - タブを閉じるときや終了のときの確認から保存した場合は、知らせが出ても読む前に消えることがある。自分でビルドした版には、この振り替えは無い。
 - X11 でも動くが、Ubuntu での確認は主に Wayland。
 - Wayland では、Slint が窓の枠を描く。窓の見出しの日本語が化けないように、`third_party/crossfont` (下の「ライセンス」を参照) を使っている。
 
@@ -460,10 +506,26 @@ make lint        # cargo fmt --check と cargo clippy -D warnings
 
 開発の手順は [CLAUDE.md](CLAUDE.md) を参照。
 
+### MSIX の作成 (Windows)
+
+Microsoft Store 向けのパッケージ (署名なしの MSIX) を、[winapp CLI](https://github.com/microsoft/winappCli) (0.8.0 で確かめています) と、依存ライブラリのライセンスの一覧を作る [cargo-about](https://github.com/EmbarkStudios/cargo-about) (0.9.3 で確かめています) で作ります。「自分でビルドする」の道具のほかに、この 2 つを入れます。
+
+```
+winget install --id Microsoft.WinAppCli -e
+cargo install cargo-about --version 0.9.3 --locked --features cli
+powershell -ExecutionPolicy Bypass -File packaging\msix\package.ps1
+```
+
+`target\dist\xmemo_<版>.0_x64.msix` (版が 1.0.0 なら `xmemo_1.0.0.0_x64.msix`) ができます。署名はしていない (Store が署名する) ので、このファイルを直接入れることはできません。手元で試すときは `-Run` を付けると、パッケージとして登録して起動します (Windows の開発者モードが要ります)。登録を外すと、パッケージ版のデータ (無名メモを含む) も消えます。Store 版を入れている PC では同じ場所を使うので、Store 版のデータも消えます。詳しくは [CLAUDE.md](CLAUDE.md) を参照。
+
+## プライバシー
+
+xmemo が扱う情報、通信先、手元に残るものは [PRIVACY.md](PRIVACY.md) を参照。
+
 ## ライセンス
 
-rmemo は MIT License です。詳細は [LICENSE](LICENSE) を参照。
+xmemo は MIT License です。詳細は [LICENSE](LICENSE) を参照。
 
-- UI には [Slint](https://slint.dev/) を、[Slint Royalty-free License](https://slint.dev/terms-and-conditions) (Royalty-free 2.0) の条件で使っています。ヘルプメニューの「rmemo について」(About) に、条件で求められる `AboutSlint` を表示しています。
+- UI には [Slint](https://slint.dev/) を、[Slint Royalty-free License](https://slint.dev/terms-and-conditions) (Royalty-free 2.0) の条件で使っています。ヘルプメニューの「xmemo について」(About) に、条件で求められる `AboutSlint` を表示しています。
 - `third_party/crossfont` は、crossfont 0.9.0 (Apache-2.0) を取り込んだものです。変えたのは、`Cargo.toml` の版を `0.8.99` にしたことと、`src/lib.rs` の先頭で警告を抑えたことだけです。Wayland で窓の見出しの日本語が化けるのを防ぐために使う `sctk-adwaita` が crossfont 0.8 を求めますが、これは Slint の fontique と `fontconfig-sys` の版が合わず同時に使えません。そこで `[patch.crates-io]` で 0.9.0 に差し替えています。winit が crossfont 0.9 に対応したら外します。
-- ほかの依存ライブラリのライセンスは、それぞれの配布元を参照してください。
+- ほかの依存ライブラリの著作権表示とライセンスは、MSIX (Microsoft Store 版) に `THIRD-PARTY-NOTICES.txt` と `COPYRIGHT-library.html` (Rust の標準ライブラリ) として入れています。自分でビルドした exe には付かないので、それぞれの配布元を参照してください。

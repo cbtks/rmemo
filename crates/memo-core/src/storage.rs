@@ -2,7 +2,7 @@
 //!
 //! 元の `memo/storage.py` の移植。
 //!
-//! - 保存先は `osdep::data_dir` (`RMEMO_DIR` / `~/.rmemo` / `%APPDATA%\rmemo`)。
+//! - 保存先は `osdep::data_dir` (`RMEMO_DIR` / `~/.xmemo` / `%APPDATA%\xmemo`)。
 //!   作るときだけ unix で 0700 にする (Windows では chmod しない)。
 //! - session.json は Python 版と同じ形式・キーで読み書きする。読むときは次のように扱う。
 //!   - 全体が壊れている (JSON でない、UTF-8 でない、`tabs` が配列でない、`tabs` の要素がオブジェクトでない、
@@ -569,7 +569,7 @@ mod tests {
         let env = Env::new("/home/u");
         assert_eq!(
             Storage::new(Os::Linux, &env).dir(),
-            Path::new("/home/u/.rmemo")
+            Path::new("/home/u/.xmemo")
         );
         let env = env.with("RMEMO_DIR", "/x/y");
         assert_eq!(Storage::new(Os::Linux, &env).dir(), Path::new("/x/y"));
@@ -580,9 +580,9 @@ mod tests {
         let t = TempDir::new().unwrap();
         let env = Env::new(t.path()).with("APPDATA", t.path().to_str().unwrap());
         let s = Storage::new(Os::Windows, &env);
-        assert_eq!(s.dir(), t.path().join("rmemo"));
-        assert_eq!(s.memo_dir().unwrap(), t.path().join("rmemo"));
-        assert!(t.path().join("rmemo").is_dir());
+        assert_eq!(s.dir(), t.path().join("xmemo"));
+        assert_eq!(s.memo_dir().unwrap(), t.path().join("xmemo"));
+        assert!(t.path().join("xmemo").is_dir());
     }
 
     #[test]

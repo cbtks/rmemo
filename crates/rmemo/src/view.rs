@@ -99,7 +99,7 @@ impl App {
         };
         ui.set_location_text(loc.into());
         ui.set_echo(self.echo.as_str().into());
-        ui.set_window_title(format!("rmemo — {}", t.ed.display_title()).into());
+        ui.set_window_title(format!("xmemo — {}", t.ed.display_title()).into());
     }
 
     fn build_pre(
