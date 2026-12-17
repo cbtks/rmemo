@@ -1,0 +1,257 @@
+# Microsoft Store の掲載文と提出の控え
+
+Partner Center での提出に使う文と手順の控え。機能を変えたら、ここと `PRIVACY.md` も見直す。構成と手順は rviewer (cbtks/rviewer) の `packaging/msix/STORE.md` に倣った。
+
+文字数などの制限は、rviewer で 2026-12-15 に Microsoft の文書 ([掲載情報](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msix/add-and-edit-store-listing-info)、[画像](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msix/screenshots-and-images)) を見たもの。変わりうるので、提出時に確認する。
+
+## 基本の情報
+
+| 項目 | 値 |
+|---|---|
+| 製品名 | xmemo (`rmemo` は予約できなかった) |
+| 製品 ID | `Package/Identity/Name` は `cbtks.xmemo`、`Publisher` は `CN=CE95FEA2-A640-47C9-94B3-E9834CF9B6B8`、`PublisherDisplayName` は `cbtks` (マニフェストと一致させる) |
+| Store の URL | 未定 (公開の後に、ここと `README.md` に足す) |
+| カテゴリ | 開発者ツール (Developer tools。rviewer と同じ)。下位のカテゴリは提出時に選ぶ |
+| 価格 | 無料 |
+| 掲載の言語 | 日本語、英語 (英語はパッケージに無い言語なので、Partner Center の「追加の掲載言語」で足す) |
+| プライバシー ポリシーの URL | `https://github.com/cbtks/rmemo/blob/main/PRIVACY.md` (`main` に入ってから有効) |
+| Web サイト | `https://github.com/cbtks/rmemo` |
+| サポートの連絡先 | `https://github.com/cbtks/rmemo/issues` |
+| アーキテクチャ | x64 |
+| 最も古い Windows | Windows 11 (`10.0.22000.0`) |
+
+## 日本語の掲載
+
+### 短い説明 (270 文字まで推奨)
+
+```
+Remote-SSH とMarkdown プレビューに対応したメモ帳に似たマルチタブのテキストエディタです。AI agentとの対話中の一時メモ作成や Markdown のプレビューを効率的に行うことが可能です。
+```
+
+### 説明 (10,000 文字まで)
+
+```
+xmemo は、マルチタブのテキストエディタです。AI との対話で使う一時的な文章の作成や、AI が出力した大量の Markdown を素早く確かめることを想定しています。
+
+タブを切り替えて、複数のテキストと Markdown を同時に開いて編集できます。名前を付けずにメモを書くこともでき、名前を付けていないタブの内容は自動で保存され、次に起動したときにタブとして戻ります。
+
+Markdown は、Mermaid の図を含めて、既定のブラウザでプレビューできます。プレビューにも、元の文書の行番号が付きます。
+
+キー操作は Emacs 風 (既定) と Windows 風を、メニューで切り替えられます。メニューの各項目には、対応するキーを併記しています。
+
+■ 主な機能
+・タブで複数の文書を開いて編集
+・名前を付けていないメモの自動保存と復元
+・行番号、インクリメンタルサーチ、置換、右端での折り返し、拡大と縮小、フォントの選択
+・Markdown (Mermaid の図を含む) のブラウザでのプレビュー
+・マウスで選んだ文字をクリップボードにコピー、右クリックで貼り付け
+・文字コードは UTF-8 と Shift_JIS (CP932)。改行は CRLF と LF
+・SSH のサーバーのファイルを SFTP で開いて保存 (鍵、ssh-agent、パスワード、ProxyJump に対応)
+・ライトとダークの外観 (Windows の設定に追従)
+
+■ ご注意
+・画面の言語は日本語だけです。
+・アンインストールすると、名前を付けていないタブの内容 (無名メモ) と設定も消えます。残したいメモは、先に「名前を付けて保存」で、ドキュメントなどのフォルダーに保存してください。
+・Mermaid の図や外部の画像を含む Markdown をプレビューすると、ブラウザが外部から読み込むことがあります。
+・AppData フォルダーの直下などにファイルを保存すると、Windows がそのファイルをこのアプリ専用の場所に振り替えることがあります。そのときはステータスバーでお知らせします。
+
+オープンソース (MIT License) です。利用状況の送信や広告はありません。
+```
+
+### 機能 (1 つ 200 文字、20 個まで)
+
+- タブで複数のテキストと Markdown を同時に編集
+- 名前を付けずに書いたメモを自動で保存し、次の起動で復元
+- Markdown をブラウザでプレビュー (行番号、Mermaid の図に対応)
+- Emacs 風と Windows 風のキー操作を切り替え
+- 行番号、インクリメンタルサーチ、置換
+- UTF-8 と Shift_JIS (CP932) に対応
+- SSH (SFTP) のサーバーのファイルを開いて保存 (鍵、ssh-agent、パスワード、ProxyJump)
+- 未知の SSH ホスト鍵は、指紋を表示して確認
+- マウスで選んでコピー、右クリックで貼り付け
+- ライトとダークの外観 (Windows の設定に追従)
+
+### キーワード (個数と文字数の制限は提出時に確認)
+
+- テキストエディタ
+- メモ帳
+- メモ
+- Markdown
+- Emacs
+- SSH
+- SFTP
+
+### スクリーンショットの説明 (1 つ 200 文字まで)
+
+1. タブで複数の文書を開いたところ (Markdown)
+2. ダークの外観
+3. 長い文の折り返し (日本語の禁則処理)
+4. たくさんのタブと文字の拡大 (ダークの外観)
+
+## 英語の掲載
+
+画面は日本語だけなので、説明の先頭でそのことを書く。
+
+### Short description
+
+```
+A Notepad-like multi-tab text editor with Remote-SSH and Markdown preview. It lets you write temporary notes while talking with an AI agent and preview Markdown efficiently. The user interface is in Japanese only.
+```
+
+### Description
+
+```
+Note: The user interface of xmemo is in Japanese only.
+
+xmemo is a multi-tab text editor. It is designed for writing short-lived text, such as messages for AI chats, and for quickly reviewing large amounts of Markdown produced by AI.
+
+Switch between tabs to open and edit several text and Markdown documents at once. You can also write memos without giving them a file name. The contents of unnamed tabs are saved automatically and come back as tabs the next time you start xmemo.
+
+Markdown documents, including Mermaid diagrams, can be previewed in your default browser. The preview shows the line numbers of the original document.
+
+Key bindings can be switched between Emacs-style (the default) and Windows-style from the menu. Each menu item shows its key.
+
+Main features
+- Open and edit several documents in tabs
+- Automatic saving and restoring of unnamed memos
+- Line numbers, incremental search, replace, word wrap, zoom, and font selection
+- Markdown preview in your browser, including Mermaid diagrams
+- Copy by selecting with the mouse, and paste with a right click
+- UTF-8 and Shift_JIS (CP932) encodings, CRLF and LF line endings
+- Open and save files on SSH servers over SFTP (keys, ssh-agent, passwords, and ProxyJump)
+- Light and dark appearance that follows the Windows setting
+
+Please note
+- The user interface is in Japanese only.
+- Uninstalling xmemo also removes the contents of unnamed tabs (unnamed memos) and the settings. Save any memos you want to keep with a name, in a folder such as Documents, before uninstalling.
+- When you preview Markdown that contains Mermaid diagrams or external images, your browser may load them from external servers.
+- If you save a file directly in the AppData folder, Windows may redirect the file to a location private to this app. xmemo tells you in the status bar when this happens.
+
+xmemo is open source (MIT License). It has no usage reporting and no advertising.
+```
+
+### Features
+
+- Edit several text and Markdown documents at once in tabs
+- Saves memos written without a file name automatically and restores them at the next start
+- Preview Markdown in your browser, with line numbers and Mermaid diagrams
+- Switch between Emacs-style and Windows-style key bindings
+- Line numbers, incremental search, and replace
+- UTF-8 and Shift_JIS (CP932) encodings
+- Open and save files on SSH (SFTP) servers (keys, ssh-agent, passwords, ProxyJump)
+- Shows the fingerprint of unknown SSH host keys for confirmation
+- Copy by selecting with the mouse, and paste with a right click
+- Light and dark appearance that follows the Windows setting
+- User interface in Japanese only
+
+### Keywords
+
+- text editor
+- notepad
+- memo
+- Markdown
+- Emacs
+- SSH
+- SFTP
+
+### Screenshot captions
+
+1. Several documents open in tabs, editing Markdown (Japanese user interface)
+2. Dark appearance
+3. Wrapping long lines (with Japanese line-breaking rules)
+4. Many tabs and a larger font (dark appearance)
+
+## 制限付きの capability (`runFullTrust`) の理由
+
+マニフェストの capability は `internetClient` (SSH の通信) と `runFullTrust` の 2 つ。制限付きは `runFullTrust` だけ。
+
+日本語 (控え):
+
+```
+xmemo は、Win32 のデスクトップ アプリ (Rust 製) を MSIX にしたテキストエディタです。次のために runFullTrust を使います。
+1. 利用者がアプリのファイルのダイアログで選んだ、任意の場所のファイルを読み書きする。名前を付けていないメモを、アプリのデータの場所に自動で保存する。
+2. Markdown のプレビューとして、手元で作った HTML ファイルを既定のブラウザで開く。
+3. 利用者の ~/.ssh の設定、鍵、known_hosts を読み、OpenSSH の ssh-agent (名前付きパイプ) を使って、利用者が指定したサーバーに SSH (SFTP) で接続する。利用者が承認したときだけ known_hosts に追記する。
+4. 二重起動を防ぐために、名前付きパイプで、動いている xmemo に開くファイルを渡し、その窓を前面に出す。
+管理者権限は要求しません。サービスやドライバーは入れません。
+```
+
+英語 (提出に使う):
+
+```
+xmemo is a Win32 desktop text editor (written in Rust) packaged as MSIX. It needs runFullTrust to:
+1. Read and write files in any location that the user chooses in the app's file dialog, and automatically save unnamed memos in the app's data folder.
+2. Open a locally generated HTML file in the default browser to preview Markdown.
+3. Read the user's SSH settings, keys, and known_hosts in ~/.ssh, use the OpenSSH agent (named pipe), and connect over SSH (SFTP) to servers that the user specifies. It appends to known_hosts only when the user approves.
+4. Prevent multiple instances: pass the files to open to the running xmemo over a named pipe, and bring its window to the front.
+The app does not request administrator rights and does not install any services or drivers.
+```
+
+## 審査担当者向けの注記 (Notes for certification)
+
+```
+The user interface is in Japanese only. No account or sign-in is required. Basic use needs no Internet connection.
+
+The default key bindings are Emacs-style (for example, Ctrl+S is incremental search, not save). Please use the menu bar, or switch to Windows-style keys with menu "編集" (Edit) > "キーアサイン" (Key bindings) > "Windows".
+
+A. Editing and unnamed memos
+1. Start xmemo. An empty tab is shown. Type some text. The tab title becomes the first line of the text, and the text is saved automatically as an unnamed memo.
+2. Quit with menu "ファイル" (File) > "終了" (Quit), then start xmemo again. The tab and its text are restored.
+3. Menu "ファイル" (File) > "名前を付けて保存" (Save as) opens the app's own file dialog. Choose a folder such as Documents, enter a name in "ファイル名" (File name), for example test.md, and click "保存" (Save).
+
+B. Markdown preview (the diagram needs an Internet connection)
+1. In the tab saved as test.md, write the following and save it with menu "ファイル" (File) > "保存" (Save):
+     # Hello
+     ```mermaid
+     graph TD; A-->B
+     ```
+2. Menu "表示" (View) > "Markdown をプレビュー" (Preview Markdown). The document opens in the default browser. The Mermaid diagram script is loaded from cdn.jsdelivr.net. Without an Internet connection, the source text of the diagram is shown instead. This is expected.
+
+C. Opening files from File Explorer
+Right-click a .txt or .md file > "Open with" > xmemo. The file opens in a tab. If xmemo is already running, the file opens as a new tab in the running window. xmemo does not change the default app.
+
+D. SSH (optional)
+This needs your own SSH server with SFTP. Menu "ファイル" (File) > "開く" (Open), select the "リモート" (Remote) tab, enter user@host in "接続先" (Host), and click "接続" (Connect). The app asks for a password if one is needed, and does not save it.
+
+Uninstalling removes the unnamed memos and settings. This is stated in the Store description.
+To exit, use menu "ファイル" (File) > "終了" (Quit).
+```
+
+## スクリーンショットの撮り方
+
+デスクトップ用は 1366x768 以上の PNG で、1 枚以上 (4 枚以上が推奨、10 枚まで)。画像は掲載の言語ごとにアップロードする。
+
+1. 実際のデータに触れないよう、一時ディレクトリを使って起動する。パッケージ版は環境変数を付けて起動しにくいので、自分でビルドした exe を使う (画面は同じ)。ふだん使っている xmemo とは別に動くように、二重起動の防止も切る。
+
+   ```
+   cargo build --release
+   $env:RMEMO_DIR = "$env:TEMP\xmemo-shots"; $env:RMEMO_SINGLE_INSTANCE = "0"
+   .\target\release\xmemo.exe
+   Remove-Item Env:RMEMO_DIR, Env:RMEMO_SINGLE_INSTANCE
+   ```
+
+2. 公開してよい内容だけを書く。例: 作り話の短いメモ、Mermaid の図を含むサンプルの Markdown。ファイルは、ユーザー名を含まない場所 (`C:\demo` など) に保存する。ファイルのダイアログ、タブのツールチップ、ステータスバーにパスが出るので、ユーザー名やほかのファイルの名前が映らないようにする。SSH の例は、実在の接続先に接続せず、ダイアログの接続先に `user@example.com` と入れた状態を撮る。
+3. 窓を 1366x768 以上に広げ、Windows の「Snipping Tool」などで窓だけを撮る。4 枚は「スクリーンショットの説明」の順 (タブと Markdown、ダーク、折り返し、多くのタブと拡大)。外観、折り返し、拡大はメニューの「表示」で切り替える。
+4. ブラウザの画面を撮るときは、アドレス欄に出るプレビューの HTML のパス (`%TEMP%` の下でユーザー名を含む)、ブックマーク、アカウントの画像が入らないように切り取る。切り取った後も 1366x768 以上にする。
+5. 撮った画像は `target\store-screenshots\` など `target/` の下に置き、コミットしない。
+6. 出す前に、ユーザー名、ホスト名、ほかの窓、通知が映っていないことを確かめる。
+7. 終わったら、`RMEMO_DIR` に使ったフォルダ (`%TEMP%\xmemo-shots`) と、サンプルを置いたフォルダを削除する。
+
+## 提出の手順
+
+提出と公開は外部への公開なので、操作の直前に利用者が確認する。
+
+1. `main` で、`Cargo.toml` の版と `Package.appxmanifest` の `Version` を確かめる。2 回目からは、前に出したものより上げる。Revision (4 つ目の数字) は 0。
+2. `package.ps1` を実行し、`target\dist\xmemo_<版>.0_x64.msix` を作る。CI の `msix` のジョブの成果物 (`xmemo-msix`) を使ってもよい。
+3. (任意) Windows App Certification Kit で検査する。管理者権限が要る。
+4. Partner Center で xmemo の提出を作り、次を入れる。
+   - 価格と使用可能状況: 無料。公開の範囲は、最初は「プライベート ユーザー」(Private audience)。入れてもらう人のグループ (既知のユーザー グループ) を作って選ぶ。グループには個人用の Microsoft アカウントのメール アドレスを登録する (職場や学校のアカウントは使えない)。**一度「パブリック ユーザー」で出すと、後の提出で「プライベート ユーザー」に戻せない。**
+   - プロパティ: カテゴリ、プライバシー ポリシーの URL、Web サイト、サポートの連絡先。
+   - 年齢区分: 質問票に、実際の機能のとおりに答える。
+   - パッケージ: 手順 2 の `.msix`。
+   - 掲載: 日本語と、追加の言語として英語。上の文とスクリーンショット。
+   - 提出のオプション: `runFullTrust` の理由と、審査担当者向けの注記。
+5. 認定を通ったら、プライベート ユーザー用のリンクから入れて確かめる: スタートメニューのアイコンと起動、ピン留め、無名メモの復元、「プログラムから開く」、起動中にもう 1 つ開いたときに同じ窓のタブで開くこと、プレビュー、アンインストール (スタートメニューから消え、パッケージのデータも消える)。手元で `package.ps1 -Run` の登録が残っていれば、先に外す (同じ ID なので、外すと Store 版のデータも消える)。
+6. 問題が無ければ、公開の範囲を「パブリック ユーザー」に変えた提出を作る。もう一度認定を受けることがある。
+7. 掲載の言語ごとに Store のページを開き、説明がその言語で出ることを確かめる (rviewer では、英語のページでも短い説明が日本語のまま出た)。
+8. Store の URL を、この控えの「基本の情報」と `README.md` に足す。
