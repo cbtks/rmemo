@@ -1165,11 +1165,11 @@ async fn reconnect_gives_up_when_server_gone() {
     let mgr = t.mgr();
     let loc = t.loc();
     exists(&mgr, &loc, "/home/user").await.unwrap();
-    // 繋ぎ直す先を、待ち受けていないポートにする
-    let dead = {
-        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        l.local_addr().unwrap().port()
-    };
+    // 繋ぎ直す先を、待ち受けていないポートにする。ポートは listen しないソケットで持ち続ける
+    // (手放すと、並行して動く別のテストのサーバーが同じポートで待ち受けることがある)
+    let reserved = tokio::net::TcpSocket::new_v4().unwrap();
+    reserved.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let dead = reserved.local_addr().unwrap().port();
     t.env.write_config(&format!(
         "Host test\n  HostName 127.0.0.1\n  Port {dead}\n  User user\n"
     ));
