@@ -252,11 +252,18 @@ pub fn is_redirected(os: Os, env: &Env, requested: &Path, actual: &Path) -> bool
     let Some(cache) = package_local_cache(os, env) else {
         return false;
     };
-    let cache = windows_path_key(&cache);
+    // `actual` は canonicalize で短い名前 (8.3) やリンクが解かれている。`%LOCALAPPDATA%` がそれらを
+    // 含むときにも合うように、LocalCache も解いた形と比べる。解けなければ書かれたままの形だけ
+    let mut caches = vec![windows_path_key(&cache)];
+    if let Ok(real) = std::fs::canonicalize(&cache) {
+        caches.push(windows_path_key(&real));
+    }
     let inside = |p: &Path| {
-        windows_path_key(p)
-            .strip_prefix(&cache)
-            .is_some_and(|rest| rest.is_empty() || rest.starts_with('\\'))
+        let p = windows_path_key(p);
+        caches.iter().any(|c| {
+            p.strip_prefix(c.as_str())
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('\\'))
+        })
     };
     !inside(requested) && inside(actual)
 }
@@ -664,6 +671,72 @@ mod tests {
             Path::new(asked),
             Path::new(&inside)
         ));
+    }
+
+    // LOCALAPPDATA がリンク (Windows では短い名前やジャンクションも同じ) を通っていても、
+    // canonicalize で解かれた実際の場所を LocalCache の中と判定する
+    #[cfg(unix)]
+    #[test]
+    fn is_redirected_through_link() {
+        let t = tempfile::tempdir().unwrap();
+        let real = t.path().join("real");
+        let cache = real.join("Packages").join(FAMILY).join("LocalCache");
+        std::fs::create_dir_all(cache.join("Roaming")).unwrap();
+        let link = t.path().join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let env = home(Path::new("/h"))
+            .with("LOCALAPPDATA", link.to_str().unwrap())
+            .with_package_family(FAMILY);
+        let file = cache.join("Roaming").join("a.txt");
+        std::fs::write(&file, "x").unwrap();
+        let actual = std::fs::canonicalize(&file).unwrap();
+        let asked = t.path().join("Roaming").join("a.txt");
+        assert!(is_redirected(WIN, &env, &asked, &actual));
+        // 頼んだ先がリンクを通した LocalCache の中なら、振り替えではない
+        let own = link
+            .join("Packages")
+            .join(FAMILY)
+            .join("LocalCache")
+            .join("Roaming")
+            .join("a.txt");
+        assert!(!is_redirected(WIN, &env, &own, &actual));
+        // 頼んだ先が実際の LocalCache の中でも同じ
+        assert!(!is_redirected(WIN, &env, &file, &actual));
+    }
+
+    // Windows: LOCALAPPDATA がジャンクションを通っている (管理者の権限は要らない)
+    #[cfg(windows)]
+    #[test]
+    fn is_redirected_through_junction() {
+        let t = tempfile::tempdir().unwrap();
+        let real = t.path().join("real");
+        let cache = real.join("Packages").join(FAMILY).join("LocalCache");
+        std::fs::create_dir_all(cache.join("Roaming")).unwrap();
+        let link = t.path().join("link");
+        let made = std::process::Command::new("cmd")
+            .arg("/C")
+            .arg("mklink")
+            .arg("/J")
+            .arg(&link)
+            .arg(&real)
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "{made:?}");
+        let env = home(Path::new("/h"))
+            .with("LOCALAPPDATA", link.to_str().unwrap())
+            .with_package_family(FAMILY);
+        let file = cache.join("Roaming").join("a.txt");
+        std::fs::write(&file, "x").unwrap();
+        let actual = std::fs::canonicalize(
+            link.join("Packages")
+                .join(FAMILY)
+                .join("LocalCache")
+                .join("Roaming")
+                .join("a.txt"),
+        )
+        .unwrap();
+        assert!(is_redirected(WIN, &env, &t.path().join("a.txt"), &actual));
+        assert!(!is_redirected(WIN, &env, &file, &actual));
     }
 
     // ネットワークの場所にある LOCALAPPDATA (canonicalize は `\\?\UNC\` を付ける)

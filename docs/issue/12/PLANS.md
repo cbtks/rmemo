@@ -322,7 +322,7 @@ S2 で測った結果 (Windows 11 10.0.26300、開発者モードでの登録):
 - 作業: `cargo fmt --all --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`
 - 完了条件: すべて通る。失敗があれば該当のステップに戻る。
 
-### S11. レビュー  [~] 実行中
+### S11. レビュー  [x] 完了
 - 担当: メイン (`/code-review`)
 - 依存: S10
 - 作業: `main` との差分をレビューし、指摘を直すか、採らない理由を進捗ログに書く。
@@ -403,6 +403,7 @@ S2 で測った結果 (Windows 11 10.0.26300、開発者モードでの登録):
 - 2026-12-17 別件: 08:24 に起動した自分でビルドした版 (`RMEMO_SINGLE_INSTANCE=0`) が、窓が無いまま 1 時間ほど残った。最後のメモは保存されていたが、`session.json` は終了時の保存がされていなかった。閉じる操作を 16 回 (打鍵の有無、2 種類の描画) 試したが再現しない。異常終了の記録も無い。原因は不明。起票するかは S15 で確認する。
 - 2026-12-17 S10: fmt、clippy、`cargo test --workspace` (934 件 PASS、5 ignored) が通った。S9 の残りでコードを直したらやり直す。
 - 2026-12-17 S9: 利用者が remote-ssh の保存と、ローカルの `mermaid.min.js` での図の表示を確かめ、OK (`error.log` に保存の記録あり)。利用者の了承を得て登録を外した。スタートメニュー、関連付け、`LocalCache` を含むパッケージのデータが消えた。`%APPDATA%\rmemo` は控えと同じで、`%APPDATA%\xmemo` と `%LOCALAPPDATA%\xmemo` はできていない。10 項目すべて OK。
+- 2026-12-17 S11: `/code-review` の指摘 1 件 (important): `%LOCALAPPDATA%` が短い名前、ジャンクション、リンクを通っていると、振り替えを検出できない (S6 で限界として書いた件)。直した: `is_redirected` は、LocalCache を `canonicalize` した形とも比べる。ジャンクションのテスト (Windows) とリンクのテスト (Linux) を足し、ジャンクションのテストは直す前の版で落ちることを確かめた。全件のテスト (memo-core 608、rmemo 327) と clippy が通った。比べる形を足しただけで、ふつうの場所での判定は変わらないので、S9 の 7 はやり直していない。ほかに指摘は無い。
 
 ## 改訂履歴
 
