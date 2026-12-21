@@ -71,15 +71,17 @@ Markdown は、Mermaid の図を含めて、既定のブラウザでプレビュ
 - マウスで選んでコピー、右クリックで貼り付け
 - ライトとダークの外観 (Windows の設定に追従)
 
-### キーワード (個数と文字数の制限は提出時に確認)
+### キーワード (7 つまで)
+
+Store のポリシー (10.1.3): キーワードは 7 つまでで、製品に関係があり、自分が出していない製品の名前 (Emacs、メモ帳 (Notepad) など) を使わない。1 回目の提出は「Emacs」で落ちた。
 
 - テキストエディタ
-- メモ帳
 - メモ
 - Markdown
-- Emacs
 - SSH
 - SFTP
+- マルチタブ
+- プレビュー
 
 ### スクリーンショットの説明 (1 つ 200 文字まで)
 
@@ -147,12 +149,12 @@ xmemo is open source (MIT License). It has no usage reporting and no advertising
 ### Keywords
 
 - text editor
-- notepad
 - memo
 - Markdown
-- Emacs
 - SSH
 - SFTP
+- multi-tab
+- preview
 
 ### Screenshot captions
 
