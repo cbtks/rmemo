@@ -39,7 +39,10 @@ pub fn end_state(window: &slint::Window) -> EndState {
                 w.available_monitors().filter_map(|m| display(&m)).collect();
             // 全画面にする機能は無いが、Linux ではウィンドウ マネージャーの操作で全画面になる。X11 の
             // `fullscreen()` は、アプリが自分でしたときしか分からないので、大きさでも見る。
-            if w.fullscreen().is_some() || fills_display(w.inner_size().into(), &displays) {
+            let inner_origin = w.inner_position().ok().map(|p| (p.x, p.y));
+            if w.fullscreen().is_some()
+                || fills_display(inner_origin, w.inner_size().into(), &displays)
+            {
                 return EndState::NotNormal;
             }
             // 一覧が空のものを保存すると、次の起動で読めない
@@ -167,9 +170,13 @@ fn display(m: &MonitorHandle) -> Option<Display> {
     })
 }
 
-/// 窓の中身の大きさが、どれかのディスプレイとちょうど同じか (全画面とみなす)。
-fn fills_display(inner: (u32, u32), displays: &[Display]) -> bool {
-    displays.iter().any(|d| (d.width, d.height) == inner)
+/// 窓の中身が、どれかのディスプレイとちょうど重なるか (全画面とみなす)。大きさに加えて、中身の左上が
+/// そのディスプレイの左上と同じかも見る (別のディスプレイの解像度とたまたま同じ大きさのふつうの窓を、
+/// 全画面とみなさないため)。中身の左上が取れなければ、大きさだけで判断する。
+fn fills_display(origin: Option<(i32, i32)>, inner: (u32, u32), displays: &[Display]) -> bool {
+    displays
+        .iter()
+        .any(|d| (d.width, d.height) == inner && origin.is_none_or(|o| o == (d.x, d.y)))
 }
 
 #[cfg(test)]
@@ -185,10 +192,17 @@ mod tests {
             height,
         };
         let displays = [display(0, 1920, 1080), display(1920, 2560, 1440)];
-        assert!(fills_display((1920, 1080), &displays));
-        assert!(fills_display((2560, 1440), &displays));
-        assert!(!fills_display((1920, 1032), &displays));
-        assert!(!fills_display((2560, 1080), &displays));
-        assert!(!fills_display((1920, 1080), &[]));
+        // 中身の左上が取れないときは、大きさだけで判断する
+        assert!(fills_display(None, (1920, 1080), &displays));
+        assert!(fills_display(None, (2560, 1440), &displays));
+        assert!(!fills_display(None, (1920, 1032), &displays));
+        assert!(!fills_display(None, (2560, 1080), &displays));
+        assert!(!fills_display(None, (1920, 1080), &[]));
+        // 左上もそのディスプレイと同じなら全画面
+        assert!(fills_display(Some((0, 0)), (1920, 1080), &displays));
+        assert!(fills_display(Some((1920, 0)), (2560, 1440), &displays));
+        // 別のディスプレイの解像度とたまたま同じ大きさの、ふつうの窓
+        assert!(!fills_display(Some((100, 50)), (1920, 1080), &displays));
+        assert!(!fills_display(Some((0, 0)), (2560, 1440), &displays));
     }
 }
