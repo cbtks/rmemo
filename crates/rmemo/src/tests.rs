@@ -16,6 +16,7 @@ use crate::app::{App, Services, Settings};
 use crate::clipboard::Clipboard;
 use crate::dialogs::FakeDialogs;
 use crate::fontdlg::FontEntry;
+use crate::placement::EndState;
 
 pub(crate) struct Fixture {
     pub(crate) ui: MainWindow,
@@ -24,6 +25,8 @@ pub(crate) struct Fixture {
     pub(crate) dialogs: Rc<FakeDialogs>,
     /// `open_url` に渡された URL (本物のブラウザは起動しない)。
     pub(crate) opened: Rc<RefCell<Vec<String>>>,
+    /// `Services::end_state` が返す状態。初めは「ふつうの窓で、位置は取れない」(画面なしの窓と同じ)。
+    pub(crate) end_state: Rc<RefCell<EndState>>,
     /// 一時のデータの場所 (`RMEMO_DIR` に当たる)。`setup()` が作ったものだけ消える。
     _tmp: Option<tempfile::TempDir>,
     pub(crate) data: std::path::PathBuf,
@@ -61,6 +64,7 @@ pub(crate) fn setup_with(
     let fake = FakeDialogs::new();
     let opened = Rc::new(RefCell::new(Vec::<String>::new()));
     let dialogs = dialogs(&ui);
+    let end_state = Rc::new(RefCell::new(EndState::Normal(None)));
     let services = Services {
         clipboard: Clipboard::memory(Os::Linux),
         storage: Storage::at(data, Os::current()),
@@ -87,6 +91,10 @@ pub(crate) fn setup_with(
                 FontEntry::new("Zeta Sans", false),
             ]
         }),
+        end_state: {
+            let end_state = end_state.clone();
+            Rc::new(move |_| end_state.borrow().clone())
+        },
     };
     let app = App::install(&ui, services, Settings::default());
     ui.show().unwrap();
@@ -96,6 +104,7 @@ pub(crate) fn setup_with(
         app,
         dialogs: fake,
         opened,
+        end_state,
         _tmp: None,
         data: data.to_path_buf(),
     }

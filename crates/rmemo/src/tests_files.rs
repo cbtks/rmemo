@@ -11,6 +11,7 @@ use std::rc::Rc;
 use std::time::{Duration, SystemTime};
 
 use memo_core::osdep::{self, Os};
+use memo_core::placement::{Display, WindowPosition};
 use memo_core::storage::{HtmlMode, Session, Storage, TabEntry};
 use memo_core::textio::Newline;
 use slint::platform::{Key, WindowEvent};
@@ -19,6 +20,7 @@ use slint::{ComponentHandle, LogicalSize};
 use crate::app::App;
 use crate::dialogs::{Choice, Dialogs, SlintDialogs};
 use crate::fileops::redirected_message;
+use crate::placement::EndState;
 use crate::tests::{Fixture, setup, setup_in, setup_with};
 
 impl Fixture {
@@ -582,6 +584,105 @@ fn session_restore() {
     let s = f2.ui.window().size();
     assert_eq!((s.width, s.height), (500, 400));
     assert_eq!(f2.session().width, 500);
+}
+
+/// ウィンドウの位置 (#16)。物理 px。ディスプレイは 1920x1080 が 1 台。
+fn window_at(x: i32, y: i32) -> WindowPosition {
+    WindowPosition::new(
+        x,
+        y,
+        vec![Display {
+            x: 0,
+            y: 0,
+            width: 1920,
+            height: 1080,
+        }],
+    )
+}
+
+#[test]
+fn quit_saves_window_position_and_displays() {
+    let f = setup();
+    f.restore();
+    f.ui.window().set_size(LogicalSize::new(500.0, 400.0));
+    *f.end_state.borrow_mut() = EndState::Normal(Some(window_at(120, 80)));
+    f.cmd("quit");
+    assert_eq!(f.quit_state(), (true, false));
+    let s = f.session();
+    assert_eq!((s.width, s.height), (500, 400));
+    assert_eq!(s.window_position, Some(window_at(120, 80)));
+    let json = fs::read_to_string(f.data.join("session.json")).unwrap();
+    assert!(json.contains(r#""window_position""#), "{json}");
+    // 次の起動で読み、App が覚える (窓を作る直前に placement::Restorer へ渡す値)
+    let f2 = setup_in(&f.data);
+    f2.restore();
+    assert_eq!(f2.app.borrow().last_position, Some(window_at(120, 80)));
+    assert_eq!(f2.app.borrow().last_size, (500, 400));
+}
+
+#[test]
+fn window_position_kept_when_unavailable() {
+    // 位置が取れない (Wayland、窓がまだ無い) ときは、大きさだけ保存し、位置は前の値を残す
+    let d = tmp();
+    let data = d.path().join("data");
+    write_session(
+        &data,
+        r#"{"version": 1, "tabs": [], "window": {"width": 700, "height": 500},
+            "window_position": {"x": 30, "y": 40,
+              "displays": [{"x": 0, "y": 0, "width": 1920, "height": 1080}]}}"#,
+    );
+    let f = setup_in(&data);
+    f.restore();
+    f.ui.window().set_size(LogicalSize::new(640.0, 480.0));
+    assert_eq!(*f.end_state.borrow(), EndState::Normal(None));
+    f.cmd("quit");
+    let s = f.session();
+    assert_eq!((s.width, s.height), (640, 480));
+    assert_eq!(s.window_position, Some(window_at(30, 40)));
+    // 保存したことが無ければ、位置の項目を書かない
+    let f = setup();
+    f.restore();
+    f.cmd("quit");
+    assert_eq!(f.session().window_position, None);
+    let json = fs::read_to_string(f.data.join("session.json")).unwrap();
+    assert!(!json.contains("window_position"), "{json}");
+}
+
+#[test]
+fn window_size_and_position_kept_when_not_normal() {
+    // 最大化、最小化、全画面のまま終了したら、大きさも位置も前の値を残す
+    let d = tmp();
+    let data = d.path().join("data");
+    write_session(
+        &data,
+        r#"{"version": 1, "tabs": [], "window": {"width": 700, "height": 500},
+            "window_position": {"x": 30, "y": 40,
+              "displays": [{"x": 0, "y": 0, "width": 1920, "height": 1080}]}}"#,
+    );
+    let f = setup_in(&data);
+    f.restore();
+    f.ui.window().set_size(LogicalSize::new(1280.0, 720.0));
+    *f.end_state.borrow_mut() = EndState::NotNormal;
+    f.cmd("quit");
+    let s = f.session();
+    assert_eq!((s.width, s.height), (700, 500));
+    assert_eq!(s.window_position, Some(window_at(30, 40)));
+}
+
+#[test]
+fn window_keeps_last_normal_state_while_not_normal() {
+    // 途中でふつうの窓として保存した値が、その後の最大化のままの終了で残る
+    let f = setup();
+    f.restore();
+    f.ui.window().set_size(LogicalSize::new(500.0, 400.0));
+    *f.end_state.borrow_mut() = EndState::Normal(Some(window_at(7, 8)));
+    f.run(|a| a.save_session_now());
+    f.ui.window().set_size(LogicalSize::new(1280.0, 720.0));
+    *f.end_state.borrow_mut() = EndState::NotNormal;
+    f.cmd("quit");
+    let s = f.session();
+    assert_eq!((s.width, s.height), (500, 400));
+    assert_eq!(s.window_position, Some(window_at(7, 8)));
 }
 
 #[test]

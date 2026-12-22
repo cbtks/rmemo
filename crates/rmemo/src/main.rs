@@ -13,6 +13,7 @@ mod keys;
 mod menu;
 mod metrics;
 mod mouse;
+mod placement;
 mod preview_ui;
 mod remote_ui;
 mod session;
@@ -78,6 +79,8 @@ fn run() -> Result<(), slint::PlatformError> {
         }
     }
 
+    // 保存した位置は、窓を作る直前に渡す (#16)。バックエンドを選ぶので、MainWindow::new の前に登録する。
+    let restorer = placement::Restorer::register();
     let ui = MainWindow::new()?;
     slint::set_xdg_app_id("io.github.cbtks.Rmemo")?;
     // Wayland / X11 では、クリップボードのインスタンスをアプリが終わるまで持ち続ける (App が持つ)。
@@ -90,12 +93,15 @@ fn run() -> Result<(), slint::PlatformError> {
         open_url: std::rc::Rc::new(memo_core::osdep::open_url),
         fonts: std::rc::Rc::new(fontdlg::system_fonts),
         remote: memo_core::remote::RemoteOptions::from_process(),
+        end_state: std::rc::Rc::new(placement::end_state),
     };
     let app = App::install(&ui, services, Settings::default());
     winit_hook::install(&ui, &app);
     {
         let mut a = app.borrow_mut();
         a.startup(&files);
+        // startup が session.json を読んだ後、イベントループを回す前に渡す
+        restorer.set(&ui, a.last_position.clone(), a.last_size.0);
         if let Some(s) = server {
             a.start_instance_server(s);
         }

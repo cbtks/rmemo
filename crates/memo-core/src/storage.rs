@@ -12,6 +12,9 @@
 //!   - `remote_last` (ファイルのダイアログが最後に使った場所。`RemoteLast`) は Python 版と同じ形で読み書きする。
 //!     何も覚えていなければ書かない。ホストが空なら dir は空、`/` で始まらない dir は無視、不正な `tab` は
 //!     `local`。古い形 (`{host, dir}` だけ) も読める。
+//!   - `window_position` (ウィンドウの位置とディスプレイの構成。xmemo で足したもの。`placement::WindowPosition`)
+//!     は、無いか形が違えば None (`displays` が空、数値でない、大きさが 0 以下、`i32` / `u32` に入らない)。
+//!     None なら書かない。元の memo と互換の `window` (`width`、`height`) とは別の項目にする。
 //!   - `tabs` の `path` が文字列でない要素は捨てる。remote-ssh のタブ (`/ssh:host:/path` のような文字列) は
 //!     ふつうの `path` として保持する。`DocPath::parse` で場所にするのは復元の段階 (UI 側) で、
 //!     不正な書き方はそこで失敗として扱われる。
@@ -27,6 +30,7 @@ use serde_json::Value;
 
 use crate::keymap::{self, Scheme};
 use crate::osdep::{self, Env, Os};
+use crate::placement::WindowPosition;
 use crate::textio::atomic_write_bytes;
 use crate::theme::{Appearance, normalize_appearance};
 
@@ -188,6 +192,8 @@ pub struct Session {
     pub active: usize,
     pub width: u32,
     pub height: u32,
+    /// ウィンドウの位置 (物理 px) と、そのときのディスプレイの構成。無ければ None (キーも書かない)。
+    pub window_position: Option<WindowPosition>,
     pub wrap: bool,
     pub zoom: i32,
     pub font: String,
@@ -207,6 +213,7 @@ impl Session {
             active: 0,
             width: DEFAULT_WIDTH,
             height: DEFAULT_HEIGHT,
+            window_position: None,
             wrap: false,
             zoom: 0,
             font: osdep::default_font(os).to_owned(),
@@ -244,6 +251,8 @@ impl Session {
             tabs: Vec<Tab<'a>>,
             active: usize,
             window: Window,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            window_position: Option<&'a WindowPosition>,
             wrap: bool,
             zoom: i32,
             font: &'a str,
@@ -270,6 +279,7 @@ impl Session {
                 width: self.width,
                 height: self.height,
             },
+            window_position: self.window_position.as_ref(),
             wrap: self.wrap,
             zoom: self.zoom,
             font: &self.font,
@@ -343,6 +353,9 @@ impl Session {
                 }
             }
         }
+        s.window_position = obj
+            .get("window_position")
+            .and_then(WindowPosition::from_value);
         if let Some(b) = obj.get("wrap").and_then(Value::as_bool) {
             s.wrap = b;
         }
@@ -527,6 +540,7 @@ pub fn resolve_font<S: AsRef<str>>(name: &str, installed: impl IntoIterator<Item
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::placement::Display;
     use serde_json::json;
     use tempfile::TempDir;
 
@@ -1064,6 +1078,110 @@ mod tests {
             j.insert("remote_last".into(), v);
             write_session(&s, &Value::Object(j));
             assert_eq!(s.load_session().unwrap().remote_last, None);
+        }
+    }
+
+    #[test]
+    fn window_position_roundtrip() {
+        let (_t, s) = setup();
+        let display = |x, y, width, height| Display {
+            x,
+            y,
+            width,
+            height,
+        };
+        let (main, left) = (display(0, 0, 1920, 1080), display(-2560, -200, 2560, 1440));
+        let mut d = Session::empty(Os::Linux);
+        d.width = 1000;
+        d.height = 700;
+        d.window_position = Some(WindowPosition::new(-120, 80, vec![main, left]));
+        s.save_session(&d).unwrap();
+
+        let v: Value = serde_json::from_slice(&fs::read(s.session_path()).unwrap()).unwrap();
+        assert_eq!(
+            v["window_position"],
+            json!({
+                "x": -120,
+                "y": 80,
+                "displays": [
+                    {"x": -2560, "y": -200, "width": 2560, "height": 1440},
+                    {"x": 0, "y": 0, "width": 1920, "height": 1080},
+                ],
+            })
+        );
+        // window の形は変えない
+        assert_eq!(v["window"], json!({"width": 1000, "height": 700}));
+        assert_eq!(s.load_session().unwrap(), d);
+
+        // 並びが違うファイルも、読むときに並べ替える
+        let mut v = v;
+        v["window_position"]["displays"]
+            .as_array_mut()
+            .unwrap()
+            .reverse();
+        write_session(&s, &v);
+        assert_eq!(s.load_session().unwrap(), d);
+    }
+
+    #[test]
+    fn window_position_is_omitted_when_none() {
+        let (_t, s) = setup();
+        let d = Session::empty(Os::Linux);
+        assert_eq!(d.window_position, None);
+        s.save_session(&d).unwrap();
+        let text = fs::read_to_string(s.session_path()).unwrap();
+        assert!(!text.contains("window_position"));
+        // window は元の memo と同じ形のまま
+        let v: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(v["window"], json!({"width": 800, "height": 600}));
+        // 項目が無いファイルは None で読める
+        assert_eq!(s.load_session().unwrap().window_position, None);
+    }
+
+    #[test]
+    fn window_position_of_wrong_shape_is_ignored() {
+        let good = json!({
+            "x": 1, "y": 2,
+            "displays": [{"x": 0, "y": 0, "width": 1920, "height": 1080}],
+        });
+        let (_t, s) = setup();
+        let load = |v: &Value| {
+            let mut j = empty_json();
+            j.insert("window".into(), json!({"width": 1000, "height": 700}));
+            j.insert("window_position".into(), v.clone());
+            write_session(&s, &Value::Object(j));
+            let d = s.load_session().unwrap();
+            // ほかの項目は壊れたものとして扱わない
+            assert!(!s.dir().join("session.json.bak").exists(), "{v}");
+            assert_eq!((d.width, d.height), (1000, 700), "{v}");
+            d.window_position
+        };
+        assert_eq!(
+            load(&good),
+            Some(WindowPosition::new(
+                1,
+                2,
+                vec![Display {
+                    x: 0,
+                    y: 0,
+                    width: 1920,
+                    height: 1080,
+                }]
+            ))
+        );
+        let d = json!({"x": 0, "y": 0, "width": 1920, "height": 1080});
+        for bad in [
+            Value::Null,
+            json!("1x2"),
+            json!(5),
+            json!({}),
+            json!([1, 2, [[0, 0, 1920, 1080]]]),
+            json!({"x": 1, "y": 2, "displays": []}),
+            json!({"x": "1", "y": 2, "displays": [d]}),
+            json!({"x": 1, "y": 2, "displays": [{"x": 0, "y": 0, "width": -1920, "height": 1080}]}),
+            json!({"x": 2_147_483_648_i64, "y": 2, "displays": [d]}),
+        ] {
+            assert_eq!(load(&bad), None, "{bad}");
         }
     }
 

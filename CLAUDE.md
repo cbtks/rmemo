@@ -34,7 +34,7 @@ rmemo (リポジトリと crate の名前。実行ファイルと画面に出る
 - PR 本文は次の順: `## 概要` / `## 変更内容` / `## テスト` / `## 手動確認` / `Closes #<番号>`
 - 利用者向けのドキュメントは `README.md`、開発の手順は `CLAUDE.md`。
 - 元の memo の動き、表示する文言、メッセージに合わせる。違いは意図したものだけにし、`PLANS.md` の進捗ログと `README.md` の「元の memo との違い」に残す。
-- 動きの OS 差は、新しく作る文書の改行 (Ubuntu は LF、Windows は CRLF) だけ。そのほかは両方の OS で同じにする。OS ごとの値 (データの場所、既定のフォント、パッケージ版 (MSIX) の場所) は `memo-core::osdep` に集める。`Os` と `Env` を引数に取る形にして、どちらの OS の動きも Linux 上でテストする。
+- 動きの OS 差は、新しく作る文書の改行 (Ubuntu は LF、Windows は CRLF) だけ。そのほかは両方の OS で同じにする。例外: ウィンドウの位置は、Wayland ではアプリから扱えないので、Windows と X11 だけで保存して戻す (#16。Wayland は大きさだけ)。OS ごとの値 (データの場所、既定のフォント、パッケージ版 (MSIX) の場所) は `memo-core::osdep` に集める。`Os` と `Env` を引数に取る形にして、どちらの OS の動きも Linux 上でテストする。
 - キーの処理は `memo-core::keymap` だけで行う。メニューにアクセラレータを登録しない (キーはラベルに併記するだけ)。キーを足したら、`README.md` のキー表も直す (`keymap::tests::readme_key_tables_match_keymap` が、README の表と `EMACS_BINDINGS` / `WINDOWS_BINDINGS` の一致を確かめる)。
 - ロジックは GUI に依存しない `memo-core` に置き、画面なしでテストする。`rmemo` は、状態を Slint に映して、入力を `memo-core` に渡す層にする。
 - CI (`.github/workflows/ci.yml`): ubuntu-latest と windows-latest で fmt、clippy、test、release build を行う。ubuntu では `make install` / `uninstall` (アイコンを含む) も確かめる。windows-latest のジョブ `msix` は、winapp CLI と cargo-about を固定の版で入れて `package.ps1` を実行し、`.msix` を成果物 (14 日) として残す。アクションはコミットの SHA で固定する。このリポジトリは SHA-256 のオブジェクト形式なので、`actions/checkout` は使えず、`git init --object-format=sha256` と `git fetch` で取得する。Windows で clone するには Git for Windows 2.42 以降が要る。
@@ -45,7 +45,7 @@ rmemo (リポジトリと crate の名前。実行ファイルと画面に出る
 - MSVC の exe には Visual C++ のランタイムを含める (`.cargo/config.toml` の `crt-static`)。環境変数 `RUSTFLAGS` があると `.cargo/config.toml` の `rustflags` が効かないので、含まれない。`package.ps1` は、`VCRUNTIME*.dll` を要求する exe を包まずに止まる。
 - 依存ライブラリを足すか上げたら、`package.ps1` を通して、MSIX に入れるライセンスの一覧 (`target\msix\layout\THIRD-PARTY-NOTICES.txt`) を確かめる。使ってよいライセンスは `packaging/msix/about.toml` の `accepted` だけで、無いものが増えると失敗する。条件を読んで、配ってよいものだけを足す。`<copyright holders>` のままの項目は、`about.hbs` に著作権者を書く。
 - 保存するもの、通信先、外部に渡すものを変えたら、`PRIVACY.md` (日本語と英語) も直す。Store の掲載文と提出の手順は `packaging/msix/STORE.md`。機能を変えたら、こちらも見直す。
-- Slint は `Cargo.toml` で `=1.19.1` に固定し、`i-slint-backend-testing` も同じ版にそろえる。`unstable-winit-030` の API (CapsLock を Ctrl にする処理と、変換中の文字の受け取り、`winit_hook.rs`) に頼っているので、上げるときは確かめ直す。Windows では `winos::fit_frame_to_menu` (femtovg とネイティブのメニューバーの組み合わせの回避) も確かめる。
+- Slint は `Cargo.toml` で `=1.19.1` に固定し、`i-slint-backend-testing` も同じ版にそろえる。`unstable-winit-030` の API (CapsLock を Ctrl にする処理と、変換中の文字の受け取り、`winit_hook.rs`。ウィンドウの位置の復元の `CustomApplicationHandler` と `BackendSelector`、`placement.rs`) に頼っているので、上げるときは確かめ直す。Windows では `winos::fit_frame_to_menu` (femtovg とネイティブのメニューバーの組み合わせの回避) も確かめる。
 
 ## crate の構成
 
@@ -58,7 +58,8 @@ rmemo (リポジトリと crate の名前。実行ファイルと画面に出る
 | `keymap` | キーの正規化、キー表 (Emacs / Windows)、C-x と ESC の状態機械、ヘルプの文面 |
 | `search` | smart case の検索、インクリメンタルサーチ、置換 |
 | `textio` | UTF-8 / CP932、改行、BOM、原子的な保存、外部変更の検知 (DiskStamp) |
-| `storage` | データの場所の下のファイル、無名メモの名前、`session.json` |
+| `storage` | データの場所の下のファイル、無名メモの名前、`session.json` (`window_position` を含む) |
+| `placement` | ウィンドウの位置とディスプレイの構成 (`WindowPosition`、`Display`)。保存した位置を戻してよいかの判定 (`restore`。構成が違う、上端が画面の外なら捨てる) |
 | `osdep` | OS ごとの違い (データの場所、`mermaid.min.js` の場所、プレビューの置き場所、既定のフォント、既定の改行、URL を開く)。Windows で自分のパッケージ (MSIX。ファミリ名が `cbtks.xmemo_` で始まる) として動くときは、`Env::from_process()` がファミリ名を取り、場所を `%LOCALAPPDATA%\Packages\<ファミリ名>\LocalCache\{Roaming,Local}\xmemo` の下にする (AppData への書き込みの振り替え先と同じ実在のパス。ブラウザなど外部のアプリに渡せる)。`RMEMO_DIR` はデータの場所にだけ効き、パッケージより優先。`is_redirected` は、保存した先が `LocalCache` に振り替えられたかを判定する (`fileops` が保存の後にステータスバーで知らせる) |
 | `theme` | 外観の正規化と配色の表 |
 | `preview` | Markdown から HTML を作る (comrak。行番号、Mermaid、CSP) |
@@ -86,7 +87,8 @@ rmemo (リポジトリと crate の名前。実行ファイルと画面に出る
 | `fileops.rs`, `dialogs.rs` | ファイル操作と確認、秘密の入力のダイアログ (`Dialogs` trait。テストは `FakeDialogs`) |
 | `remote_ui.rs` | リモートの操作の結線 (実行器、30ms のタイマー、認証とホスト鍵の確認、C-g での取り消し、未読み込みのタブの読み込み) |
 | `filedialog.rs`, `ui/filedialog.slint` | ファイルのダイアログ (自前。OS 標準のダイアログは使わない) |
-| `session.rs`, `tabs.rs` | セッションの保存と復元、自動保存、タブの帯 |
+| `session.rs`, `tabs.rs` | セッションの保存と復元、自動保存、タブの帯。最大化、最小化、全画面のときは、大きさと位置の前の値を残す |
+| `placement.rs` | ウィンドウの位置。winit の `resumed` (窓を作る直前) で保存した位置を渡す `Restorer` (`main.rs` が `MainWindow::new` の前に `BackendSelector` で登録する。失敗したら位置を戻さずに起動)。終了時の窓の状態を取る `end_state` (`Services.end_state`。テストで差し替える)。Wayland では何もしない |
 | `isearch_ui.rs`, `preview_ui.rs`, `fontdlg.rs`, `help.rs`, `menu.rs` | 検索と置換の UI、プレビュー、フォントの選択、ヘルプと About、メニュー |
 | `winos.rs` | Windows 専用の仕上げ (前面に出す、配色、メニューバーの分の窓の高さ)。windows-sys を使う |
 | `errlog.rs` | `error.log` への記録 |
