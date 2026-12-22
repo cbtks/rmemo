@@ -10,7 +10,7 @@ Partner Center での提出に使う文と手順の控え。機能を変えた�
 |---|---|
 | 製品名 | xmemo (`rmemo` は予約できなかった) |
 | 製品 ID | `Package/Identity/Name` は `cbtks.xmemo`、`Publisher` は `CN=CE95FEA2-A640-47C9-94B3-E9834CF9B6B8`、`PublisherDisplayName` は `cbtks` (マニフェストと一致させる) |
-| Store の URL | 未定 (公開の後に、ここと `README.md` に足す) |
+| Store の URL | <https://apps.microsoft.com/detail/9PL4672CV83G> (Store ID `9PL4672CV83G`。2026-12 に公開) |
 | カテゴリ | 開発者ツール (Developer tools。rviewer と同じ)。下位のカテゴリは提出時に選ぶ |
 | 価格 | 無料 |
 | 掲載の言語 | 日本語、英語 (英語はパッケージに無い言語なので、Partner Center の「追加の掲載言語」で足す) |

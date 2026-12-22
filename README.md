@@ -69,7 +69,7 @@ Windows 11 (x64) で確かめています。
 
 #### Microsoft Store から入れる
 
-Microsoft Store で公開する準備をしています (Store のページの URL は、公開した後にここへ足します)。Store 版を使うときは、Rust などのビルドの道具は要りません。
+Microsoft Store で公開しています: <https://apps.microsoft.com/detail/9PL4672CV83G>。Store 版を使うときは、Rust などのビルドの道具は要りません。
 
 - スタートメニューから起動します。更新は Microsoft Store が行います。
 - エクスプローラーの「プログラムから開く」の候補に、`.txt`、`.md`、`.markdown`、`.log` のファイルで出ます。既定のアプリは変えません。
