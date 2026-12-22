@@ -8,6 +8,7 @@ pub mod layout;
 pub mod localfs;
 pub mod location;
 pub mod osdep;
+pub mod placement;
 pub mod preview;
 pub mod remote;
 pub mod search;

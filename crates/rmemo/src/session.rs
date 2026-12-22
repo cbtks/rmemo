@@ -192,6 +192,7 @@ impl App {
             active,
             width,
             height,
+            window_position: None,
             wrap: self.wrap,
             zoom: self.zoom,
             font: self.font.clone(),
