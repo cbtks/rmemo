@@ -156,7 +156,7 @@ A では、`BackendSelector` の `select` が失敗したら (使えない `SLIN
   - `PRIVACY.md`: `session.json` の行に、ウィンドウの位置とディスプレイの大きさと並びを足す (日本語と英語、更新日)
 - 完了条件: 記載が実装と一致する。`cargo test -p memo-core readme_key_tables_match_keymap` が通る
 
-### S5. テスト全件とレビュー、Windows の実機  [~] 実行中
+### S5. テスト全件とレビュー、Windows の実機  [x] 完了
 - 担当: メイン (`/code-review`)
 - 依存: S4
 - 作業:
@@ -176,7 +176,7 @@ A では、`BackendSelector` の `select` が失敗したら (使えない `SLIN
 
 - 完了条件: 全件 PASS、未対応の指摘が無い。表のすべてが期待どおり
 
-### S6. PR の作成と CI、Ubuntu の実機  [ ] 未着手
+### S6. PR の作成と CI、Ubuntu の実機  [x] 完了
 - 担当: メイン
 - 依存: S5
 - 作業:
@@ -214,6 +214,8 @@ A では、`BackendSelector` の `select` が失敗したら (使えない `SLIN
 - 2026-12-22 S2: 完了。`placement` 14 件、`storage::` 30 件、全件 (memo-core 625、rmemo 327) が PASS。`restore(saved, now, width, min_scale)` は幅を論理 px で受け、物理 px への換算も memo-core で行う。破棄の理由は `Discard` の `NoDisplays` (一覧が空。rviewer は `DisplaysChanged` に含めていた)、`DisplaysChanged`、`OffScreen`。一覧が空の位置は読めないので、S3 では一覧が空なら位置を保存しない。`build_session` は仮に `window_position: None` (S3 で直す)。
 - 2026-12-22 S3: 完了。fmt、clippy、全件 (memo-core 625、rmemo 332。結合テスト 4 件と単体テスト 1 件を追加) が PASS。debug ビルドで、(300, 150) に動かして閉じた窓が、次の起動で同じ位置と大きさ (800x600) に出た (`RMEMO_DEBUG=1` の記録は 1 回目「保存なし」、2 回目「復元した (300, 150)」)。終了時の状態は `Services.end_state` (テストで差し替え) で取り、`build_session` のたびに、ふつうの窓なら `last_size` と `last_position` を更新し、最大化、最小化、全画面なら前の値を書く。rmemo は終了の前にも session.json を書くので、最後にふつうだったときの値が残る。ハンドラに渡す幅は `startup` の後の `last_size.0` (窓ができる前の `window_size()`。この環境では session の値と一致)。Linux 向けのコード (`is_wayland`) は CI で確かめる。`Cargo.toml` は変えていない (`unstable-winit-030` は有効だった)。
 - 2026-12-22 S4: 完了。README (「データの場所とセッション」と「元の memo との違い」。元の memo は大きさだけを保存していた: cbtks/memo の `memo/tkui/window.py:114`)、CLAUDE.md (OS 差の例外、`unstable-winit-030`、2 つの `placement` の表)、PRIVACY.md (位置とディスプレイの構成。日本語と英語、更新日 2026-12-22) を直した。
+- 2026-12-22 S5: 完了。`/code-review` high の指摘 2 件: (1) 全画面の判定 `fills_display` が大きさだけを見ており、別のディスプレイの解像度とたまたま同じ大きさのふつうの窓を全画面とみなす → 中身の左上がそのディスプレイの左上と同じかも見るよう直した (取れなければ大きさだけ)。(2) 最後に session.json を保存した後で動かしてから最大化して終了すると、動かす前の位置に戻る → 計画の決定 4 (前に保存した値を残す。rviewer と同じ) のとおりなので実装は変えず、README の不正確な記述 (「その前のふつうの窓のときの値」) を実装に合わせて直した。動かしたときにすぐ記録する改善は S7 で起票を確かめる。修正の後に fmt、clippy、全件 (memo-core 625、rmemo 332) が PASS。リリース ビルドの実機 (RMEMO_DIR は一時フォルダ): 動かして終了すると、次は最初に見えた時点で同じ位置 (300, 150)。動かさずに 5 回繰り返しても 300,150 816x659 のまま。構成の数、解像度、並べ方、画面の外への書き換えは、どれも捨てて画面の中に出た (記録の理由も一致)。最大化と最小化のまま終了すると、前の値 (800x600、300,150) が残り、次も同じ位置。`SLINT_BACKEND=winit-software` は位置が戻り、使えない名前は位置を戻さずに起動した (記録あり。窓の高さは 1.5 秒後に main の版と同じ 659 px。出た直後はメニューバーの分を足す前の 639 px)。二重起動の防止を有効にして 2 つ目を起動すると、2 つ目は終了コード 0 で終わり、1 つ目の位置は変わらなかった。
+- 2026-12-22 S6: 完了。PR: https://github.com/cbtks/rmemo/pull/17 。CI は push と pull_request の両方で 3 つのジョブがすべて成功 (Linux 向けの `is_wayland` もコンパイルと clippy が通った)。利用者の Ubuntu の実機 (debug ビルド、一時フォルダの `RMEMO_DIR`): Wayland では 2 回とも「復元しない (Wayland)」で、大きさが戻り、エラーは無し。XWayland (`env -u WAYLAND_DISPLAY`) では 1 回目「保存なし」、2 回目と 3 回目「復元した (999, 583)」で、続けて起動し直してもずれない。X11 のセッション、GNOME 以外のウィンドウ マネージャー、複数のディスプレイは確かめていない。
 
 ## 改訂履歴
 
