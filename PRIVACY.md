@@ -2,7 +2,7 @@
 
 [English](#privacy-policy-of-xmemo)
 
-最終更新: 2026-12-17
+最終更新: 2026-12-22
 
 xmemo は、マルチタブのテキストエディタです (リポジトリの名前は rmemo)。このポリシーは、Windows 版 (Microsoft Store 版を含む) と Ubuntu 版に当てはまります。
 
@@ -50,7 +50,7 @@ Markdown のプレビューは、手元で HTML に変換して、既定のブ�
 | もの | 内容 |
 |---|---|
 | 無名メモ (`memo-*.txt`) | 名前を付けていないタブの本文。内容を変えたときと終了時に、自動で保存します |
-| `session.json` | 開いているタブ (ファイルのパス。リモートのファイルは接続先のユーザー名とホスト名を含む場所)、カーソルの位置、ウィンドウの大きさ、表示とキーの設定、ファイルのダイアログで最後に使ったフォルダーと接続先 |
+| `session.json` | 開いているタブ (ファイルのパス。リモートのファイルは接続先のユーザー名とホスト名を含む場所)、カーソルの位置、ウィンドウの大きさと位置、ディスプレイの構成 (それぞれの左上の座標と解像度。保存した位置を戻してよいかの判定に使う)、表示とキーの設定、ファイルのダイアログで最後に使ったフォルダーと接続先 |
 | `error.log` | 起動の失敗、プログラムの異常 (パニック)、リモートの操作の記録 (接続先のホスト名、接続や認証の失敗、読み込みと保存のバイト数など)。ファイルのパス (ユーザー名を含むことがあります) が入ることがあります。パスワードとパスフレーズを書く処理はありません。ファイルの中身と入力した文字も書きませんが、環境変数 `RMEMO_DEBUG=1` のときだけは、押したキーと入力した文字を書きます (パスワードとパスフレーズの入力中は、文字の代わりに `<secret>` と書きます)。200 KB を超えると縮めます |
 | プレビューの HTML | 文書の内容を含みます。一時的な場所に作り、xmemo の終了時に消します |
 | `~/.ssh/known_hosts` | 利用者が確認して記録した SSH の接続先の、ホスト名とホスト鍵 |
@@ -78,7 +78,7 @@ Microsoft Store からの入手と更新、Windows の診断データは、[Micr
 
 [日本語](#xmemo-のプライバシー-ポリシー)
 
-Last updated: 2026-12-17
+Last updated: 2026-12-22
 
 xmemo is a multi-tab text editor (its repository is named rmemo). This policy applies to the Windows version (including the Microsoft Store version) and the Ubuntu version.
 
@@ -126,7 +126,7 @@ The following are stored only on your computer. They are not encrypted. The loca
 | Item | Contents |
 |---|---|
 | Unnamed memos (`memo-*.txt`) | The text of unnamed tabs. They are saved automatically when you change them and when you quit |
-| `session.json` | Open tabs (file paths; for remote files, locations that include the user name and host name), cursor positions, the window size, display and key settings, and the last folder and host used in the file dialog |
+| `session.json` | Open tabs (file paths; for remote files, locations that include the user name and host name), cursor positions, the window size and position, the display layout (the top-left coordinates and resolution of each display, used to decide whether to restore the saved position), display and key settings, and the last folder and host used in the file dialog |
 | `error.log` | Records of startup failures, program faults (panics), and remote operations (host names, connection and authentication failures, the number of bytes read and saved, and so on). It may contain file paths (which may include your user name). xmemo has no code that writes passwords or passphrases. File contents and the text you type are not written either, except that when the environment variable `RMEMO_DEBUG=1` is set, the keys you press and the text you type are written (while you are entering a password or passphrase, `<secret>` is written instead of the text). The file is shortened when it exceeds 200 KB |
 | Preview HTML | Contains the contents of the document. It is created in a temporary location and deleted when you quit xmemo |
 | `~/.ssh/known_hosts` | Host names and host keys of the SSH hosts that you confirmed and recorded |
