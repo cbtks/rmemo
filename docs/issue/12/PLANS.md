@@ -1,6 +1,6 @@
 # issue #12: Windows 向けの配布物 (exe のアイコン、MSIX) を作り、Microsoft Store で公開できるようにする
 
-- 状態: 実行中 (承認 2026-12-16)
+- 状態: 完了 (2026-12-22)
 - issue: https://github.com/cbtks/rmemo/issues/12
 - ブランチ: `feature/issue12-windows-dist`
 - 作成: 2026-12-16
@@ -341,7 +341,7 @@ S2 で測った結果 (Windows 11 10.0.26300、開発者モードでの登録):
 - ⏸ 利用者確認: Store の説明文、プライバシーポリシー、スクリーンショット
 - 完了条件: 記載が実装と一致し、`cargo test -p memo-core readme_key_tables_match_keymap` が通る。コミットする。
 
-### S13. WACK と PR の発行  [ ] 未着手
+### S13. WACK と PR の発行  [x] 完了
 - 担当: メイン
 - 依存: S12
 - 作業:
@@ -352,14 +352,14 @@ S2 で測った結果 (Windows 11 10.0.26300、開発者モードでの登録):
 - ⏸ 利用者確認: WACK の実行。push と PR 作成の前に、コミットの一覧と PR 本文の案
 - 完了条件: WACK に通り、PR の URL を記録し、CI が成功した。
 
-### S14. Store への提出 (マージの後)  [ ] 未着手
+### S14. Store への提出 (マージの後)  [x] 完了
 - 担当: 利用者 (メインが手伝う)
 - 依存: S13、PR のマージ
 - 作業: `main` から `.msix` を作り直し、`STORE.md` の手順で提出してもらう。最初は「プライベート ユーザー」で出し、Store から入れて S9 の 1〜4、6、10 を確かめてから一般に公開する (先に一般に公開すると、戻せない)。
 - ⏸ 利用者確認: 提出と公開は利用者が行う
 - 完了条件: 認定の結果を記録した。落ちたら理由を記録し、対応を相談する。
 
-### S15. 後始末  [ ] 未着手
+### S15. 後始末  [x] 完了
 - 担当: メイン
 - 依存: S14
 - 作業: README に Store の URL を足す (小さな PR)。非スコープの項目と、見つけた別件を issue にするかを尋ね、承認されたものを起票する。
@@ -409,6 +409,10 @@ S2 で測った結果 (Windows 11 10.0.26300、開発者モードでの登録):
 - 2026-12-17 S13 (途中): 90431d5 から `.msix` を作り直し、検査用に 7 日で切れる自己署名の写しを作って、利用者が WACK 10.0.26100.9457 を実行した。全体の結果は PASS。不合格は任意の項目「ブロック済みの実行可能ファイル」(OPTIONAL) の 1 件だけ。指摘は CreateProcessW、ShellExecuteW、文字列の `cmd` `cmd.exe` `Reg` への参照。製品のコードは `cmd` を起動しない (`Command::new("cmd")` はテストだけ)。ShellExecuteW は `opener` (ブラウザで開く)、CreateProcessW と `cmd.exe` は Rust の `std::process` から来るもので、runFullTrust のアプリには認定の妨げにならないと見て、直さない。証明書の信頼は外し、証明書と写しは消した (`target/wack/wack-report.xml` だけ残す)。
 - 2026-12-18 S13 (途中): push して PR #13 を作った。CI の `msix` は成功したが、`check` が 2 件失敗した (どちらも S11 の誤り)。Ubuntu の `is_redirected_unc`: Linux の `Path::join` は `\` で終わる `LOCALAPPDATA` にも `/` を足し、比べる形の区切りが二重になっていた → `windows_path_key` で続いた区切りを 1 つにまとめた (表のテストに 2 件追加)。Windows の `is_redirected_through_junction`: CI の一時ディレクトリが短い名前 (`RUNNER~1`) を含み、テストの頼んだ先が合わなかった → テストで頼んだ先を `canonicalize` した形にした。利用者が Ubuntu で `make install` のアイコンと `make lint` を確かめた。
 - 2026-12-18 S13 (途中): 815a423 を push。pull_request の CI は 3 つのジョブがすべて成功した。push の CI は Ubuntu で、関係の無いリモートのテスト 2 件が一度失敗した (ポートの再利用。非スコープに記録)。失敗したジョブを再実行したが、`reconnect_gives_up_when_server_gone` がまた失敗した。利用者の判断で、この PR で直す: 繋がらないポートは listen しないソケットで持ち続ける。`testkit_env_isolated_and_stops` は、止めた後に繋がっても、そのサーバーの接続数が増えていないことを確かめる。全件 (memo-core 608、rmemo 327) が通る。
+- 2026-12-18 S13: 09d022b の CI は、push と pull_request の両方で 3 つのジョブ (check の ubuntu と windows、msix) がすべて成功した。PR: https://github.com/cbtks/rmemo/pull/13 。CI の `.msix` は手元のものとファイルの一覧 (94 件) が一致し、違いは改行 (CI の Git の CRLF) と exe のビルドの場所の文字列だけ。
+- 2026-12-22 S14 (途中): PR #13 をマージ (439f7ea)。main から `.msix` を作り直し (SHA-256 `33DEE6FB…D023D309`)、利用者がプライベート ユーザーで提出した。認定で不合格: 10.1.3 Search Terms (日本語の掲載のキーワード「Emacs」が、自分の出していない製品の名前)。利用者の判断で、同じ理由で落ちるおそれのある「メモ帳 / notepad」も外し、「マルチタブ」と「プレビュー」(英語は multi-tab、preview) を足した。7 つのまま。
+- 2026-12-22 S14: 再提出で認定を通り、公開された (https://apps.microsoft.com/detail/9PL4672CV83G)。公開の範囲は、計画の「最初はプライベート ユーザー」から変え、利用者の判断で最初からパブリック ユーザーにした (rviewer と構成が同じで、プライベートを挟んで減らせるリスクが無いため)。利用者が Store から入れて、STORE.md の手順 5 の項目 (起動とピン留め、無名メモの復元、プログラムから開く、同じ窓のタブで開くこと、プレビュー、アンインストール) をすべて確かめた。
+- 2026-12-22 S15: README と STORE.md に Store の URL を足した。白い画面の件は、rviewer の調査で分かったことを利用者が #14 に起票した。PID 14632 の件 (窓の無いプロセスが残った) は再現せず、起票しない (この記録にとどめる)。rviewer の #4 への追記はしない。
 
 ## 改訂履歴
 

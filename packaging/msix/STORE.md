@@ -10,7 +10,7 @@ Partner Center での提出に使う文と手順の控え。機能を変えた�
 |---|---|
 | 製品名 | xmemo (`rmemo` は予約できなかった) |
 | 製品 ID | `Package/Identity/Name` は `cbtks.xmemo`、`Publisher` は `CN=CE95FEA2-A640-47C9-94B3-E9834CF9B6B8`、`PublisherDisplayName` は `cbtks` (マニフェストと一致させる) |
-| Store の URL | 未定 (公開の後に、ここと `README.md` に足す) |
+| Store の URL | <https://apps.microsoft.com/detail/9PL4672CV83G> (Store ID `9PL4672CV83G`。2026-12 に公開) |
 | カテゴリ | 開発者ツール (Developer tools。rviewer と同じ)。下位のカテゴリは提出時に選ぶ |
 | 価格 | 無料 |
 | 掲載の言語 | 日本語、英語 (英語はパッケージに無い言語なので、Partner Center の「追加の掲載言語」で足す) |
@@ -71,15 +71,17 @@ Markdown は、Mermaid の図を含めて、既定のブラウザでプレビュ
 - マウスで選んでコピー、右クリックで貼り付け
 - ライトとダークの外観 (Windows の設定に追従)
 
-### キーワード (個数と文字数の制限は提出時に確認)
+### キーワード (7 つまで)
+
+Store のポリシー (10.1.3): キーワードは 7 つまでで、製品に関係があり、自分が出していない製品の名前 (Emacs、メモ帳 (Notepad) など) を使わない。1 回目の提出は「Emacs」で落ちた。
 
 - テキストエディタ
-- メモ帳
 - メモ
 - Markdown
-- Emacs
 - SSH
 - SFTP
+- マルチタブ
+- プレビュー
 
 ### スクリーンショットの説明 (1 つ 200 文字まで)
 
@@ -147,12 +149,12 @@ xmemo is open source (MIT License). It has no usage reporting and no advertising
 ### Keywords
 
 - text editor
-- notepad
 - memo
 - Markdown
-- Emacs
 - SSH
 - SFTP
+- multi-tab
+- preview
 
 ### Screenshot captions
 
