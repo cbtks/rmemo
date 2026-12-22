@@ -133,7 +133,7 @@ A では、`BackendSelector` の `select` が失敗したら (使えない `SLIN
   - テスト (`storage`): 読み書きの往復、項目が無い、型が違う、`None` のとき項目を出さない、`window` の形が変わらない
 - 完了条件: `cargo test -p memo-core placement` と `cargo test -p memo-core storage::` が PASS。clippy が通る
 
-### S3. 窓からの取得と復元 (rmemo)  [~] 実行中
+### S3. 窓からの取得と復元 (rmemo)  [x] 完了
 - 担当: general-purpose
 - 依存: S2
 - 対象: `crates/rmemo/src/placement.rs` (新規)、`main.rs`、`session.rs`、`app.rs` (サービスの差し替え)、`tests*.rs`
@@ -146,7 +146,7 @@ A では、`BackendSelector` の `select` が失敗したら (使えない `SLIN
   - テスト: 終了で位置と構成が保存される、位置が取れないとき (Wayland と同じ) は前の値が残る、最大化、最小化、全画面では大きさも位置も前の値が残る
 - 完了条件: `cargo test --workspace` と clippy が通る。一時フォルダの `RMEMO_DIR` と `RMEMO_SINGLE_INSTANCE=0` で起動し、動かして閉じ、もう一度起動すると同じ位置に出る
 
-### S4. ドキュメント  [ ] 未着手
+### S4. ドキュメント  [~] 実行中
 - 担当: メイン
 - 依存: S3
 - 対象: `README.md`、`CLAUDE.md`、`PRIVACY.md`
@@ -212,6 +212,7 @@ A では、`BackendSelector` の `select` が失敗したら (使えない `SLIN
 
 - 2026-12-22 S1: 最新の `main` (`b9fa4e6`) から `feature/issue16-window-position` を作った。
 - 2026-12-22 S2: 完了。`placement` 14 件、`storage::` 30 件、全件 (memo-core 625、rmemo 327) が PASS。`restore(saved, now, width, min_scale)` は幅を論理 px で受け、物理 px への換算も memo-core で行う。破棄の理由は `Discard` の `NoDisplays` (一覧が空。rviewer は `DisplaysChanged` に含めていた)、`DisplaysChanged`、`OffScreen`。一覧が空の位置は読めないので、S3 では一覧が空なら位置を保存しない。`build_session` は仮に `window_position: None` (S3 で直す)。
+- 2026-12-22 S3: 完了。fmt、clippy、全件 (memo-core 625、rmemo 332。結合テスト 4 件と単体テスト 1 件を追加) が PASS。debug ビルドで、(300, 150) に動かして閉じた窓が、次の起動で同じ位置と大きさ (800x600) に出た (`RMEMO_DEBUG=1` の記録は 1 回目「保存なし」、2 回目「復元した (300, 150)」)。終了時の状態は `Services.end_state` (テストで差し替え) で取り、`build_session` のたびに、ふつうの窓なら `last_size` と `last_position` を更新し、最大化、最小化、全画面なら前の値を書く。rmemo は終了の前にも session.json を書くので、最後にふつうだったときの値が残る。ハンドラに渡す幅は `startup` の後の `last_size.0` (窓ができる前の `window_size()`。この環境では session の値と一致)。Linux 向けのコード (`is_wayland`) は CI で確かめる。`Cargo.toml` は変えていない (`unstable-winit-030` は有効だった)。
 
 ## 改訂履歴
 

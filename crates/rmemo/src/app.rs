@@ -84,6 +84,8 @@ pub struct Services {
     pub fonts: Rc<dyn Fn() -> Vec<crate::fontdlg::FontEntry>>,
     /// リモートの接続の設定 (ワーカーのスレッドは、初めてリモートを使うときに作る)。
     pub remote: memo_core::remote::RemoteOptions,
+    /// 終了するときの窓の状態 (最大化かどうかと位置) を取る (本物は `placement::end_state`。テストでは差し替える)。
+    pub end_state: crate::placement::EndStateProbe,
 }
 
 /// `App` を後から動かす手がかり。ダイアログの答えや timer のように、`App` を借りていない場所から
@@ -244,6 +246,11 @@ pub struct App {
     pub(crate) session_ready: bool,
     /// 最後に分かっているウィンドウの大きさ (論理 px)。画面が無いときの保存に使う。
     pub(crate) last_size: (u32, u32),
+    /// 最後に分かっているウィンドウの位置 (起動時に session.json から読んだもの。ふつうの窓で保存したら
+    /// 更新する)。最大化などで終了したときや、位置が取れないときに残す (#16)。
+    pub(crate) last_position: Option<memo_core::placement::WindowPosition>,
+    /// 終了するときの窓の状態を取る (`Services::end_state`)。
+    pub(crate) end_state: crate::placement::EndStateProbe,
     pub(crate) preview_html: HtmlMode,
     pub(crate) preview_line_numbers: bool,
     /// プレビューの一時ディレクトリ (S14 が作る。終了で消す)。
@@ -354,6 +361,8 @@ impl App {
             next_tab_id: 2,
             session_ready: false,
             last_size: (storage::DEFAULT_WIDTH, storage::DEFAULT_HEIGHT),
+            last_position: None,
+            end_state: services.end_state,
             preview_html: settings.preview_html,
             preview_line_numbers: settings.preview_line_numbers,
             preview_dir: None,

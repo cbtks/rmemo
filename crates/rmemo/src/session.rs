@@ -30,6 +30,7 @@ use slint::{ComponentHandle, LogicalSize};
 
 use crate::app::App;
 use crate::fileops::{os_msg, resolve};
+use crate::placement::EndState;
 
 /// システムの時計のローカル時刻 (無名メモの名前に使う)。
 pub fn local_time() -> LocalTime {
@@ -185,14 +186,29 @@ impl App {
                 cursor: ed.session_cursor(),
             });
         }
-        let (width, height) = self.window_size();
+        // 最大化、最小化、全画面のときは、大きさも位置も前の値を残す。位置が取れないとき (Wayland など) は、
+        // 位置だけ前の値を残す (#16)
+        let state = match self.ui.upgrade() {
+            Some(ui) => (self.end_state)(ui.window()),
+            None => EndState::Normal(None),
+        };
+        let ((width, height), window_position) = match state {
+            EndState::Normal(position) => {
+                self.last_size = self.window_size();
+                if position.is_some() {
+                    self.last_position = position;
+                }
+                (self.last_size, self.last_position.clone())
+            }
+            EndState::NotNormal => (self.last_size, self.last_position.clone()),
+        };
         Session {
             remote_last: self.remote_last.clone(),
             tabs: entries,
             active,
             width,
             height,
-            window_position: None,
+            window_position,
             wrap: self.wrap,
             zoom: self.zoom,
             font: self.font.clone(),
@@ -247,6 +263,7 @@ impl App {
                 Session::empty(self.os)
             }
         };
+        self.last_position = data.window_position.clone();
         if data.width > 0 && data.height > 0 {
             self.last_size = (data.width, data.height);
             if let Some(ui) = self.ui.upgrade() {
