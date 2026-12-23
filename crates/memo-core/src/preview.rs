@@ -62,6 +62,250 @@ pub const LN_CSS: &str = r#"body.memo-ln-on { padding-left: 4.5em; }
 }
 "#;
 
+/// Mermaid の図があるときに、`CSS` (と `LN_CSS`) の後に足す。`MERMAID_JS` が `memo-mm` を付けた要素を、
+/// 本文の幅を超えて、図の本来の幅 (`--memo-nat`) か窓の幅の小さい方まで広げる。印刷では広げない。
+/// `memo-zoom` は拡大表示を開ける図、`memo-view` は拡大表示の `<dialog>` の見た目。
+/// `MERMAID_JS` とともに cbtks/rviewer のコミット 727511d から写した。拡大表示の背景だけは `Canvas` に
+/// している (本文の背景色を指定していないので、ブラウザの既定の色なら明暗のどちらでも本文と揃う)。
+pub const MERMAID_CSS: &str = r#"/* --memo-gap は窓の左右に残す余白、1em はスクロールバーの分。左の margin で本文の中央に揃える */
+.memo-mm { --memo-gap: 1.5em; --memo-w: max(100%, min(100vw - 2 * var(--memo-gap) - 1em, var(--memo-nat)));
+           box-sizing: border-box; width: var(--memo-w); margin-left: calc((100% - var(--memo-w)) / 2); }
+/* 行番号の分の余白を空ける */
+body.memo-ln-on .memo-mm { --memo-gap: 4.5em; }
+@media print {
+  .memo-mm { width: 100%; margin-left: 0; }
+}
+.memo-zoom { cursor: zoom-in; }
+/* 拡大表示は窓全体。移動と拡大は script がするので、ブラウザのスクロール、ピンチ、文字の選択は止める */
+dialog.memo-view { width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0;
+                   border: 0; overflow: hidden; background: Canvas; cursor: grab; touch-action: none;
+                   user-select: none; -webkit-user-select: none; }
+dialog.memo-view:active { cursor: grabbing; }
+dialog.memo-view > svg { position: absolute; }
+.memo-view-close { position: absolute; top: .75em; right: .75em; padding: .25em .8em; font: inherit; cursor: pointer; }
+@media screen {
+  /* 開いている間は、後ろのページをスクロールさせない */
+  html:has(dialog.memo-view[open]) { overflow: hidden; }
+}
+@media print {
+  dialog.memo-view { display: none; }
+}
+"#;
+
+/// Mermaid の図があるときに、mermaid.js の後の `<script>` に入れる。図を描き、描けた図のうち
+/// 本文の直下 (行番号ありでは、直下の `memo-ln-block` の中) のものを `MERMAID_CSS` で広げる。
+/// 描けた図はどれも、クリックか Enter、Space で拡大表示にできる (ホイール、ピンチ、+、- で拡大縮小、
+/// ドラッグで移動、0 で元に戻す、Esc と「閉じる」で閉じる)。
+/// 図の配色はブラウザの明暗 (prefers-color-scheme) に合わせる。本文の CSS と同じく、アプリの
+/// 「外観」とは連動しない。mermaid.js を読めない (オフラインなど) ときは何もせず、原文のまま表示する。
+/// cbtks/rviewer のコミット 727511d から写した。
+pub const MERMAID_JS: &str = r#"if (window.mermaid) {
+  // mermaid.run のある版 (10 以降) では自分で呼んで描き終わりを待つ。無い版は描くのを任せ、広げず、拡大表示も付けない。
+  const run = typeof mermaid.run === "function";
+  mermaid.initialize({startOnLoad: !run, theme: matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "default"});
+
+  // 行番号ありでは、番号が図に付いて動くように、包んでいる div ごと広げる。
+  // リスト、引用、details などの中の図は広げない。
+  const widen = (svg) => {
+    const pre = svg.parentElement;
+    const parent = pre.parentElement;
+    let target = null;
+    if (parent.tagName === "BODY") {
+      target = pre;
+    } else if (parent.classList.contains("memo-ln-block") && parent.parentElement.tagName === "BODY") {
+      target = parent;
+    }
+    const width = svg.viewBox.baseVal?.width;
+    if (!target || !width) return;
+    const style = getComputedStyle(pre);
+    const natural = width + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+    target.style.setProperty("--memo-nat", natural + "px");
+    target.classList.add("memo-mm");
+  };
+
+  // 拡大表示。図の SVG の複製を、窓全体の <dialog> に出す。閉じたら dialog ごと捨てる。
+  const view = (pre, svg) => {
+    const box = svg.viewBox.baseVal;
+    const dialog = document.createElement("dialog");
+    dialog.className = "memo-view";
+    dialog.setAttribute("aria-label", "図の拡大表示");
+
+    const copy = svg.cloneNode(true);
+    // ドラッグ中に開かないように、複製の中のリンクは無効にする (Tab でも止まらない)。
+    for (const link of copy.querySelectorAll("a")) {
+      link.removeAttribute("href");
+      link.removeAttributeNS("http://www.w3.org/1999/xlink", "href");
+      link.removeAttribute("tabindex");
+    }
+    // 図の中の文字の大きさや折り返しを、元の場所と同じにする。
+    const inherited = getComputedStyle(pre);
+    for (const name of ["color", "font-family", "font-size", "line-height", "text-align", "white-space"]) {
+      copy.style.setProperty(name, inherited.getPropertyValue(name));
+    }
+    // Mermaid が付ける max-width を外す。
+    copy.style.maxWidth = "none";
+
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "memo-view-close";
+    close.textContent = "閉じる";
+    close.addEventListener("click", () => dialog.close());
+    dialog.append(copy, close);
+
+    // 倍率と左上の位置。拡大は transform ではなく幅と高さで行う (文字がぼやけない)。
+    let scale = 1;
+    let min = 0.05;
+    let x = 0;
+    let y = 0;
+    // 開いた (0 で戻した) 後に、利用者が拡大や移動をしたか。
+    let moved = false;
+    let width = 0;
+    let height = 0;
+    const draw = () => {
+      copy.style.width = box.width * scale + "px";
+      copy.style.height = box.height * scale + "px";
+      copy.style.left = x + "px";
+      copy.style.top = y + "px";
+    };
+    // 全体が収まる大きさで中央に置く。本来の大きさより大きくはしない。
+    const reset = () => {
+      moved = false;
+      width = dialog.clientWidth;
+      height = dialog.clientHeight;
+      scale = Math.min(width / box.width, height / box.height, 1);
+      // 全体を収める倍率が 5% より小さい大きな図では、そこまで縮められる。
+      min = Math.min(0.05, scale);
+      x = (width - box.width * scale) / 2;
+      y = (height - box.height * scale) / 2;
+      draw();
+    };
+    // (cx, cy) の下にある点を動かさずに拡大縮小する。
+    const zoom = (factor, cx, cy) => {
+      moved = true;
+      const next = Math.min(8, Math.max(min, scale * factor));
+      x = cx - (cx - x) * next / scale;
+      y = cy - (cy - y) * next / scale;
+      scale = next;
+      draw();
+    };
+
+    // 窓の大きさが変わったら、操作の前なら合わせ直し、後なら中央に見えていた所を中央に保つ。
+    const resize = () => {
+      if (!moved) return reset();
+      x += (dialog.clientWidth - width) / 2;
+      y += (dialog.clientHeight - height) / 2;
+      width = dialog.clientWidth;
+      height = dialog.clientHeight;
+      draw();
+    };
+
+    // タッチパッドのピンチは、値の小さい Ctrl+ホイールとして届く。指の動きに合うよう係数を大きくし、
+    // マウスの Ctrl+ホイールで跳ばないよう、1 回の量を抑える。
+    dialog.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      // deltaMode は 0 が px、1 が行、2 がページ。
+      const unit = [1, 16, dialog.clientHeight][e.deltaMode];
+      const delta = e.deltaY * unit;
+      const amount = e.ctrlKey ? Math.max(-0.18, Math.min(0.18, delta * 0.01)) : delta * 0.0015;
+      zoom(Math.exp(-amount), e.clientX, e.clientY);
+    }, {passive: false});
+
+    dialog.addEventListener("keydown", (e) => {
+      // 図を開いた Enter や Space の押し続けで、「閉じる」が押されるのを止める。
+      if (e.repeat && (e.key === "Enter" || e.key === " ")) return e.preventDefault();
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const center = [dialog.clientWidth / 2, dialog.clientHeight / 2];
+      if (e.key === "+" || e.key === "=") zoom(1.25, ...center);
+      else if (e.key === "-") zoom(0.8, ...center);
+      else if (e.key === "0") reset();
+      else return;
+      e.preventDefault();
+    });
+
+    // 押しているポインター。1 つなら移動、2 つ (2 本の指) なら間隔で拡大縮小もする。
+    const points = new Map();
+    const middle = () => {
+      const [a, b = a] = points.values();
+      return {x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, gap: Math.hypot(a.x - b.x, a.y - b.y)};
+    };
+    dialog.addEventListener("pointerdown", (e) => {
+      if (points.size === 2 || e.button !== 0 || e.target === close) return;
+      e.preventDefault();
+      // 窓の外で離しても終わりが分かるようにする。
+      dialog.setPointerCapture(e.pointerId);
+      points.set(e.pointerId, {x: e.clientX, y: e.clientY});
+    });
+    dialog.addEventListener("pointermove", (e) => {
+      if (!points.has(e.pointerId)) return;
+      const from = middle();
+      points.set(e.pointerId, {x: e.clientX, y: e.clientY});
+      const to = middle();
+      moved = true;
+      x += to.x - from.x;
+      y += to.y - from.y;
+      if (from.gap > 0 && to.gap > 0) zoom(to.gap / from.gap, to.x, to.y);
+      else draw();
+    });
+    for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+      dialog.addEventListener(type, (e) => points.delete(e.pointerId));
+    }
+
+    addEventListener("resize", resize);
+    dialog.addEventListener("close", () => {
+      removeEventListener("resize", resize);
+      dialog.remove();
+      pre.focus({preventScroll: true});
+    });
+    document.body.append(dialog);
+    dialog.showModal();
+    reset();
+  };
+
+  // 図を、クリックと Enter、Space で拡大表示を開けるようにする。role は button にしない
+  // (読み上げで、図の中の文字とリンクが読めなくなる)。
+  const zoomable = (svg) => {
+    const pre = svg.parentElement;
+    const box = svg.viewBox.baseVal;
+    if (!box?.width || !box.height) return;
+    pre.classList.add("memo-zoom");
+    pre.setAttribute("tabindex", "0");
+    pre.setAttribute("role", "group");
+    pre.setAttribute("aria-label", "図 (Enter で拡大表示)");
+    pre.addEventListener("click", (e) => {
+      // 図の中のリンクと、文字の選択を邪魔しない。
+      if (e.button !== 0 || e.target.closest("a") || String(getSelection()) !== "") return;
+      view(pre, svg);
+    });
+    pre.addEventListener("keydown", (e) => {
+      // 図の中のリンクにフォーカスがあるときは、リンクに任せる。
+      if (e.target !== pre || (e.key !== "Enter" && e.key !== " ")) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      // Space のスクロールと、開いた直後の「閉じる」が Enter で押されるのを止める。
+      e.preventDefault();
+      if (!e.repeat) view(pre, svg);
+    });
+  };
+
+  if (run) {
+    addEventListener("load", async () => {
+      try {
+        await mermaid.run({querySelector: "pre.mermaid"});
+      } catch (e) {
+        // 構文エラーの図があると reject する。ほかの図は描けているので、続ける。
+        console.error(e);
+      }
+      for (const svg of document.querySelectorAll("pre.mermaid > svg")) {
+        try {
+          widen(svg);
+          zoomable(svg);
+        } catch (e) {
+          console.error(e);
+        }
+      }
+    });
+  }
+}"#;
+
 /// "safe" の head に置く CSP。`nonce` は base64url の文字だけ (`render_html` で検証する)。
 ///
 /// - script-src は memo が置く mermaid の 2 つの `<script>` だけを nonce で許す。文書の
@@ -732,13 +976,8 @@ pub fn render_html(
             (Some(n), true) => format!(" nonce=\"{}\"", html_escape(n)),
             _ => String::new(),
         };
-        // 図の配色はブラウザの明暗 (prefers-color-scheme) に合わせる。
-        // 本文の CSS と同じく、アプリの「外観」とは連動しない。
         script = format!(
-            "<script{attr} src=\"{}\"{sri}></script>\
-             <script{attr}>mermaid.initialize({{startOnLoad: true, \
-             theme: matchMedia(\"(prefers-color-scheme: dark)\").matches \
-             ? \"dark\" : \"default\"}});</script>\n",
+            "<script{attr} src=\"{}\"{sri}></script><script{attr}>{MERMAID_JS}</script>\n",
             html_escape(src)
         );
     }
@@ -757,11 +996,14 @@ pub fn render_html(
         // charset → title → base → script → style の順
         _ => format!("{title}{base_tag}{script}"),
     };
-    let css = if options.line_numbers {
+    let mut css = if options.line_numbers {
         format!("{CSS}{LN_CSS}")
     } else {
         CSS.to_owned()
     };
+    if found_mermaid {
+        css.push_str(MERMAID_CSS);
+    }
     let body_class = if options.line_numbers {
         " class=\"memo-ln-on\""
     } else {
@@ -1136,7 +1378,8 @@ mod tests {
                     },
                 );
                 assert_eq!(a, b);
-                assert!(!a.contains("memo-ln"));
+                assert!(!body_of(&a).contains("memo-ln"));
+                assert!(!a.contains(LN_CSS));
                 assert!(a.contains("<body>\n"));
             }
         }
@@ -1541,9 +1784,12 @@ mod tests {
         assert!(out.contains(&format!(
             "<script nonce=\"N1\" src=\"{MERMAID_CDN}\" integrity=\"{MERMAID_CDN_INTEGRITY}\" crossorigin=\"anonymous\"></script>"
         )));
-        assert!(out.contains(
-            "<script nonce=\"N1\">mermaid.initialize({startOnLoad: true, theme: matchMedia(\"(prefers-color-scheme: dark)\").matches ? \"dark\" : \"default\"});</script>"
+        assert!(out.contains(&format!("<script nonce=\"N1\">{MERMAID_JS}</script>")));
+        assert!(MERMAID_JS.starts_with("if (window.mermaid) {"));
+        assert!(MERMAID_JS.contains(
+            "mermaid.initialize({startOnLoad: !run, theme: matchMedia(\"(prefers-color-scheme: dark)\").matches ? \"dark\" : \"default\"});"
         ));
+        assert!(MERMAID_JS.contains("mermaid.run({querySelector: \"pre.mermaid\"})"));
         assert!(csp_of(&out).contains("script-src 'nonce-N1'"));
     }
 
@@ -1575,7 +1821,7 @@ mod tests {
         };
         let out = rh(MM, &o);
         assert!(out.contains("<script nonce=\"N2\" src=\"file:///m.js\"></script>"));
-        assert!(out.contains("<script nonce=\"N2\">mermaid.initialize"));
+        assert!(out.contains("<script nonce=\"N2\">if (window.mermaid) {"));
         assert!(!out.contains("integrity"));
     }
 
@@ -1619,7 +1865,7 @@ mod tests {
         let keys = [
             "Content-Security-Policy",
             "<script nonce=\"N\" src=",
-            "<script nonce=\"N\">mermaid.initialize",
+            "<script nonce=\"N\">if (window.mermaid) {",
             "<title>",
         ];
         let pos: Vec<usize> = keys.iter().map(|k| head.find(k).unwrap()).collect();
@@ -1668,6 +1914,49 @@ mod tests {
             assert!(!after_head.contains("mermaid.min.js"));
             assert!(!after_head.contains("<script src="));
         }
+    }
+
+    #[test]
+    fn mermaid_css_only_with_mermaid() {
+        for line_numbers in [false, true] {
+            let o = RenderOptions {
+                line_numbers,
+                ..opts(HtmlMode::Safe)
+            };
+            let ln_css = if line_numbers { LN_CSS } else { "" };
+            let out = rh(MM, &o);
+            assert!(out.contains(&format!("<style>\n{CSS}{ln_css}{MERMAID_CSS}</style>")));
+            let out = rh("# a\n", &o);
+            assert!(!out.contains(MERMAID_CSS));
+        }
+    }
+
+    #[test]
+    fn mermaid_script_has_no_closing_tag() {
+        let js = MERMAID_JS.to_ascii_lowercase();
+        assert!(!js.contains("</script"));
+        assert!(!js.contains("<!--"));
+    }
+
+    #[test]
+    fn mermaid_viewer_in_all_modes() {
+        for (mode, nonces) in [(HtmlMode::Text, 0), (HtmlMode::Safe, 2), (HtmlMode::Raw, 0)] {
+            let out = rh(MM, &opts(mode));
+            let head = head_of(&out);
+            assert!(head.contains("dialog.showModal();"));
+            assert!(head.contains("dialog.memo-view {"));
+            assert_eq!(count(&out, "<script"), 2);
+            assert_eq!(count(&out, "<script nonce=\"N\""), nonces);
+        }
+    }
+
+    #[test]
+    fn mermaid_uses_own_class_names() {
+        for s in [MERMAID_CSS, MERMAID_JS] {
+            assert!(!s.contains("xv-"));
+        }
+        assert!(MERMAID_CSS.contains("memo-ln-on"));
+        assert!(MERMAID_JS.contains("memo-ln-block"));
     }
 
     #[test]

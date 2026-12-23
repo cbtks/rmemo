@@ -117,7 +117,7 @@ rviewer #27 で比較して決めた方式 (窓の幅まで広げる + クリッ
 - 作業: `main` を最新にして `feature/issue20-mermaid-size` を作り、この計画をコミットする (`issue #20 の計画を追加 (#20)`)
 - 完了条件: 作業ブランチ上で `git status` がクリーン
 
-### S2. CSS と script の取り込みとテスト  [ ] 未着手
+### S2. CSS と script の取り込みとテスト  [x] 完了
 - 担当: general-purpose
 - 依存: S1
 - 対象: `crates/memo-core/src/preview.rs`、`crates/rmemo/src/tests_menu.rs`
@@ -138,7 +138,7 @@ rviewer #27 で比較して決めた方式 (窓の幅まで広げる + クリッ
 - 完了条件: `cargo test -p memo-core preview::`、`cargo test -p rmemo preview_`、`make lint` が通る。「変更なしで通る見込み」のテストを直していない (直したら理由を報告する)
 - コミット: `Mermaid の図を窓の幅まで広げ、クリックで拡大表示する (#20)`
 
-### S3. ブラウザでの確認  [ ] 未着手
+### S3. ブラウザでの確認  [~] 実行中
 - 担当: general-purpose (自動の確認)、メイン (利用者への依頼)
 - 依存: S2
 - 作業:
@@ -149,7 +149,7 @@ rviewer #27 で比較して決めた方式 (窓の幅まで広げる + クリッ
 - ⏸ 利用者確認: `RMEMO_DIR` を一時フォルダにした xmemo から横長の図のある文書をプレビューし、Chrome と Firefox で見やすさと操作 (特にタッチパッド) を確かめてもらう
 - 完了条件: 上の全項目の結果を進捗ログに書いた。問題があれば S2 に戻る
 
-### S4. テスト全件  [ ] 未着手
+### S4. テスト全件  [~] 実行中
 - 担当: メイン
 - 依存: S2 (S3 の利用者の確認を待つ間に行ってよい)
 - 作業: `make lint`、`make test`、「プロジェクトの流儀」の Windows 向けの check と clippy
@@ -201,6 +201,7 @@ rviewer #27 で比較して決めた方式 (窓の幅まで広げる + クリッ
 ## 進捗ログ
 
 - 2026-12-23 S1: 最新の `main` (`0a7418e`) から `feature/issue20-mermaid-size` を作った。
+- 2026-12-23 S2: 完了。`preview::` の 74 件、rmemo の `preview_` の 14 件、`make lint` が通った。rviewer との差は、名前、背景色 (`Canvas`)、先頭の空行、字下げだけ (script の本体は名前のほかは同一)。変更なしで通る見込みとしたテスト 5 件は、直さずに通った。
 
 ## 改訂履歴
 
