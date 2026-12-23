@@ -211,6 +211,7 @@ B. Markdown preview (the diagram needs an Internet connection)
 
 C. Opening files from File Explorer
 Right-click a .txt or .md file > "Open with" > xmemo. The file opens in a tab. If xmemo is already running, the file opens as a new tab in the running window. xmemo does not change the default app.
+You can also start xmemo from PowerShell or the Run dialog with the command "xmemo" (app execution alias), optionally followed by file paths.
 
 D. SSH (optional)
 This needs your own SSH server with SFTP. Menu "ファイル" (File) > "開く" (Open), select the "リモート" (Remote) tab, enter user@host in "接続先" (Host), and click "接続" (Connect). The app asks for a password if one is needed, and does not save it.
@@ -253,7 +254,7 @@ To exit, use menu "ファイル" (File) > "終了" (Quit).
    - パッケージ: 手順 2 の `.msix`。
    - 掲載: 日本語と、追加の言語として英語。上の文とスクリーンショット。
    - 提出のオプション: `runFullTrust` の理由と、審査担当者向けの注記。
-5. 認定を通ったら、プライベート ユーザー用のリンクから入れて確かめる: スタートメニューのアイコンと起動、ピン留め、無名メモの復元、「プログラムから開く」、起動中にもう 1 つ開いたときに同じ窓のタブで開くこと、プレビュー、アンインストール (スタートメニューから消え、パッケージのデータも消える)。手元で `package.ps1 -Run` の登録が残っていれば、先に外す (同じ ID なので、外すと Store 版のデータも消える)。
+5. 認定を通ったら、プライベート ユーザー用のリンクから入れて確かめる: スタートメニューのアイコンと起動、ピン留め、無名メモの復元、「プログラムから開く」、PowerShell からの `xmemo <ファイル>`、起動中にもう 1 つ開いたときに同じ窓のタブで開くこと、プレビュー、アンインストール (スタートメニューから消え、パッケージのデータも消える)。手元で `package.ps1 -Run` の登録が残っていれば、先に外す (同じ ID なので、外すと Store 版のデータも消える)。
 6. 問題が無ければ、公開の範囲を「パブリック ユーザー」に変えた提出を作る。もう一度認定を受けることがある。
 7. 掲載の言語ごとに Store のページを開き、説明がその言語で出ることを確かめる (rviewer では、英語のページでも短い説明が日本語のまま出た)。
 8. Store の URL を、この控えの「基本の情報」と `README.md` に足す。
