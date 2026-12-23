@@ -68,7 +68,7 @@
 - 作業: `main` を最新にして `feature/issue23-mermaid-fixes` を作り、この計画をコミットする (`issue #23 の計画を追加 (#23)`)
 - 完了条件: 作業ブランチ上で `git status` がクリーン
 
-### S2. 修正とテスト  [~] 実行中
+### S2. 修正とテスト  [x] 完了
 - 担当: general-purpose
 - 依存: S1
 - 対象: `crates/memo-core/src/preview.rs`
@@ -80,7 +80,7 @@
   - コミットする (`Mermaid の入れ子の図とクリックの揺れの扱いを直す (#23)`)
 - 完了条件: `cargo test -p memo-core preview::` と `make lint` が通る。rviewer の `MERMAID_JS` (`xv-` を `memo-` に置き換えたもの) との差が無い
 
-### S3. ブラウザでの確認  [ ] 未着手
+### S3. ブラウザでの確認  [~] 実行中
 - 担当: general-purpose
 - 依存: S2
 - 作業:
@@ -94,7 +94,7 @@
     5. Chrome で、safe の CSP の違反が無い
 - 完了条件: 全項目の結果を進捗ログに書いた。問題があれば S2 に戻る。1 か 2 が修正の前に再現しないときは、作業を止めて利用者に報告する
 
-### S4. テスト全件  [ ] 未着手
+### S4. テスト全件  [~] 実行中
 - 担当: メイン
 - 依存: S2 (S3 と並べて行ってよい)
 - 作業: `make lint`、`make test`、「プロジェクトの流儀」の Windows 向けの check と clippy
@@ -135,6 +135,7 @@
 ## 進捗ログ
 
 - 2026-12-23 S1: 最新の `main` (`f36b3a6`) から `feature/issue23-mermaid-fixes` を作った。
+- 2026-12-23 S2: 完了。`preview::` の 74 件と `make lint` が通った。rviewer の `MERMAID_JS` との差は名前だけ。小さな差分を写すだけなので、サブエージェントに出さずメインが行った。
 
 ## 改訂履歴
 
