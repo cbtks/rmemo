@@ -73,7 +73,7 @@ Store 版の xmemo は `PATH` に入らず、rviewer (cbtks/rviewer#29) や Powe
 - 作業: fmt と clippy を通す。`cargo test --workspace --no-run` でビルドしてから、`memo-core` と `rmemo` のテストを並べて実行する。マニフェストの形は、S2 と CI の `msix` ジョブの `winapp package` で確かめるので、新しいテストは足さない
 - 完了条件: すべて成功。`reconnect_gives_up_when_server_gone` だけの失敗は既知 (#25) なので、単独で再実行して確かめる
 
-### S5. 実機での確認  [~] 実行中
+### S5. 実機での確認  [x] 完了
 - 担当: メインと利用者 / 依存: S4
 - 準備: 始める前に、Store 版が入っていないこと (`Get-AppxPackage *xmemo*` が空) を確かめる。入っていたら `-Run` を使わず、利用者に確かめる
 - `package.ps1 -Run` で登録し、次を確かめる:
@@ -88,12 +88,12 @@ Store 版の xmemo は `PATH` に入らず、rviewer (cbtks/rviewer#29) や Powe
 - 後片付け: 登録を外す。Store 版は、利用者が必要なときに入れ直す
 - 完了条件: 全項目の結果を進捗ログに書いた。相対パスが開けないときは、作業を止めて利用者に報告する。rviewer の判定の問題は、cbtks/rviewer#29 で直す
 
-### S6. レビュー  [ ] 未着手
+### S6. レビュー  [x] 完了
 - 担当: メイン (`/code-review`) / 依存: S5
 - 作業: `main` との差分をレビューし、指摘を直すか、採らない理由を進捗ログに書く
 - 完了条件: 未対応の指摘が無い。直したら S4 と、S5 の該当部分をやり直す
 
-### S7. PR 発行  [ ] 未着手
+### S7. PR 発行  [~] 実行中
 - 担当: メイン / 依存: S6
 - ⏸ 利用者確認: コミットの一覧と PR の本文案を示し、push と PR の作成の承認を得る
 - 完了条件: CI (ubuntu、windows、`msix`) が通り、PR の URL を記録した
@@ -125,6 +125,8 @@ Store 版の xmemo は `PATH` に入らず、rviewer (cbtks/rviewer#29) や Powe
 - 2026-12-23 S4: 完了。fmt、clippy、テスト全件が通った (memo-core 629 件、rmemo 332 件。5 件は ignored)。
 - 2026-12-23 S5 (途中): `package.ps1 -Run` で登録した。`Get-Command xmemo` は `WindowsApps\xmemo.exe` を指す。動いているときの絶対パス、相対パス、空白、日本語のファイル名とフォルダー、複数のファイルは、同じプロセスのタブで開いた。動いていないときの相対パス (空白を含む) も開いた。`Start-Process` (ShellExecute) でも開いた。`%APPDATA%\xmemo` はできていない。
 - 2026-12-23 S5 (判明したこと): 動いていないときに Windows PowerShell 5.1 で `xmemo` と打つと、xmemo を終了するまでプロンプトが戻らない。同じ exe をパスで起動するとすぐ戻るので、エイリアスでの起動に固有の動き。README に `Start-Process xmemo` を書いた。残りは画面での確認 (利用者)。
+- 2026-12-23 S5: 完了。利用者が、「ファイル名を指定して実行」、動いている窓が前面に出ること、rviewer からの起動、スタート メニューと「プログラムから開く」、「アプリ実行エイリアス」での切り替えを確かめ、すべて OK。了承を得て登録を外した。パッケージ、エイリアス、パッケージのデータが消え、`%APPDATA%\xmemo` はできていない。rviewer の変更は要らなかった。
+- 2026-12-23 S6: 完了。`/code-review` high の指摘は無し。
 
 ## 改訂履歴
 
