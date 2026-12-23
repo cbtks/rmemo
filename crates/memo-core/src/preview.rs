@@ -99,7 +99,8 @@ dialog.memo-view > svg { position: absolute; }
 /// 図の配色はブラウザの明暗 (prefers-color-scheme) に合わせる。本文の CSS と同じく、アプリの
 /// 「外観」とは連動しない。mermaid.js を読めない (オフラインなど) ときは何もせず、原文のまま表示する。
 /// cbtks/rviewer のコミット 727511d から写し、3 点を直した (拡大表示の文字の書体と大きさ、生の HTML の
-/// 図も描くこと、倍率の変わらない操作の後も窓の大きさに合わせ直すこと)。
+/// 図も描くこと、倍率の変わらない操作の後も窓の大きさに合わせ直すこと)。入れ子の図を描く対象から外すことと、
+/// クリックの揺れを移動とみなさないことは、rviewer のコミット fdb9752 から取り込んだ。
 pub const MERMAID_JS: &str = r#"if (window.mermaid) {
   // mermaid.run のある版 (10 以降) では自分で呼んで描き終わりを待つ。無い版は描くのを任せ、広げず、拡大表示も付けない。
   const run = typeof mermaid.run === "function";
@@ -227,6 +228,9 @@ pub const MERMAID_JS: &str = r#"if (window.mermaid) {
 
     // 押しているポインター。1 つなら移動、2 つ (2 本の指) なら間隔で拡大縮小もする。
     const points = new Map();
+    // 押した位置と、そこから動かし始めたか。クリックのときの数 px の揺れは、移動とみなさない。
+    let start = null;
+    let dragging = false;
     const middle = () => {
       const [a, b = a] = points.values();
       return {x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, gap: Math.hypot(a.x - b.x, a.y - b.y)};
@@ -236,10 +240,16 @@ pub const MERMAID_JS: &str = r#"if (window.mermaid) {
       e.preventDefault();
       // 窓の外で離しても終わりが分かるようにする。
       dialog.setPointerCapture(e.pointerId);
+      if (points.size === 0) {
+        start = {x: e.clientX, y: e.clientY};
+        dragging = false;
+      }
       points.set(e.pointerId, {x: e.clientX, y: e.clientY});
     });
     dialog.addEventListener("pointermove", (e) => {
       if (!points.has(e.pointerId)) return;
+      if (!dragging && points.size === 1 && Math.hypot(e.clientX - start.x, e.clientY - start.y) < 4) return;
+      dragging = true;
       const from = middle();
       points.set(e.pointerId, {x: e.clientX, y: e.clientY});
       const to = middle();
@@ -292,8 +302,10 @@ pub const MERMAID_JS: &str = r#"if (window.mermaid) {
   if (run) {
     addEventListener("load", async () => {
       try {
-        // 生の HTML で書いた図 (<div class="mermaid"> など) も描くように、対象は既定 (.mermaid) に任せる。
-        await mermaid.run();
+        // 生の HTML で書いた図 (<div class="mermaid"> など) も描く。中に別の図を含む要素は、
+        // 中の図ごと原文とみなされて構文エラーになるので外す。
+        const nodes = [...document.querySelectorAll(".mermaid")].filter((e) => !e.querySelector(".mermaid"));
+        await mermaid.run({nodes});
       } catch (e) {
         // 構文エラーの図があると reject する。ほかの図は描けているので、続ける。
         console.error(e);
@@ -1793,7 +1805,8 @@ mod tests {
         assert!(MERMAID_JS.contains(
             "mermaid.initialize({startOnLoad: !run, theme: matchMedia(\"(prefers-color-scheme: dark)\").matches ? \"dark\" : \"default\"});"
         ));
-        assert!(MERMAID_JS.contains("await mermaid.run();"));
+        assert!(MERMAID_JS.contains(".filter((e) => !e.querySelector(\".mermaid\"))"));
+        assert!(MERMAID_JS.contains("await mermaid.run({nodes});"));
         assert!(csp_of(&out).contains("script-src 'nonce-N1'"));
     }
 
