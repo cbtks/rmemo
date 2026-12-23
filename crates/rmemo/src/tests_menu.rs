@@ -779,10 +779,12 @@ fn preview_html_modes_and_line_numbers_follow_settings() {
     activate(&f, "preview-line-numbers");
     f.cmd("preview-markdown");
     let html = html_of(&f, n);
-    assert!(!html.contains("memo-ln"));
+    // 図の CSS と script も memo-ln を含むので、本文の印で見る
+    assert!(html.contains("<body>\n"));
+    assert!(!html.contains("<span class=\"memo-ln\">"));
     activate(&f, "preview-line-numbers");
     f.cmd("preview-markdown");
-    assert!(html_of(&f, n + 1).contains("memo-ln"));
+    assert!(html_of(&f, n + 1).contains("<span class=\"memo-ln\">"));
     assert!(session(&f).preview_line_numbers);
 }
 

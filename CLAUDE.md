@@ -62,7 +62,7 @@ rmemo (リポジトリと crate の名前。実行ファイルと画面に出る
 | `placement` | ウィンドウの位置とディスプレイの構成 (`WindowPosition`、`Display`)。保存した位置を戻してよいかの判定 (`restore`。構成が違う、上端が画面の外なら捨てる) |
 | `osdep` | OS ごとの違い (データの場所、`mermaid.min.js` の場所、プレビューの置き場所、既定のフォント、既定の改行、URL を開く)。Windows で自分のパッケージ (MSIX。ファミリ名が `cbtks.xmemo_` で始まる) として動くときは、`Env::from_process()` がファミリ名を取り、場所を `%LOCALAPPDATA%\Packages\<ファミリ名>\LocalCache\{Roaming,Local}\xmemo` の下にする (AppData への書き込みの振り替え先と同じ実在のパス。ブラウザなど外部のアプリに渡せる)。`RMEMO_DIR` はデータの場所にだけ効き、パッケージより優先。`is_redirected` は、保存した先が `LocalCache` に振り替えられたかを判定する (`fileops` が保存の後にステータスバーで知らせる) |
 | `theme` | 外観の正規化と配色の表 |
-| `preview` | Markdown から HTML を作る (comrak。行番号、Mermaid、CSP) |
+| `preview` | Markdown から HTML を作る (comrak。行番号、Mermaid、CSP)。大きな図を窓の幅まで広げる CSS と、描画と拡大表示の script (`MERMAID_CSS`、`MERMAID_JS`) は rviewer (cbtks/rviewer) の `preview.rs` から写して直したもの。図のある文書にだけ入れ、head の `<script>` は 2 つ (mermaid.js と `MERMAID_JS`) のまま |
 | `editor` (`editor/`) | 文書のモデル (ropey の本文、カーソル、マーク、undo のまとまり、kill-line の追記) と編集コマンド |
 | `layout` | 折り返し (UAX#14 と禁則処理)、表示行単位の移動とスクロール |
 | `selection` | 単語と行の選択 |
