@@ -98,7 +98,8 @@ dialog.memo-view > svg { position: absolute; }
 /// ドラッグで移動、0 で元に戻す、Esc と「閉じる」で閉じる)。
 /// 図の配色はブラウザの明暗 (prefers-color-scheme) に合わせる。本文の CSS と同じく、アプリの
 /// 「外観」とは連動しない。mermaid.js を読めない (オフラインなど) ときは何もせず、原文のまま表示する。
-/// cbtks/rviewer のコミット 727511d から写した。
+/// cbtks/rviewer のコミット 727511d から写し、3 点を直した (拡大表示の文字の書体と大きさ、生の HTML の
+/// 図も描くこと、倍率の変わらない操作の後も窓の大きさに合わせ直すこと)。
 pub const MERMAID_JS: &str = r#"if (window.mermaid) {
   // mermaid.run のある版 (10 以降) では自分で呼んで描き終わりを待つ。無い版は描くのを任せ、広げず、拡大表示も付けない。
   const run = typeof mermaid.run === "function";
@@ -137,8 +138,9 @@ pub const MERMAID_JS: &str = r#"if (window.mermaid) {
       link.removeAttributeNS("http://www.w3.org/1999/xlink", "href");
       link.removeAttribute("tabindex");
     }
-    // 図の中の文字の大きさや折り返しを、元の場所と同じにする。
-    const inherited = getComputedStyle(pre);
+    // 図の中の文字の大きさや折り返しを、元の場所と同じにする。Mermaid が svg に付ける書体と大きさを
+    // 打ち消さないように、pre ではなく svg の値を使う。
+    const inherited = getComputedStyle(svg);
     for (const name of ["color", "font-family", "font-size", "line-height", "text-align", "white-space"]) {
       copy.style.setProperty(name, inherited.getPropertyValue(name));
     }
@@ -181,8 +183,9 @@ pub const MERMAID_JS: &str = r#"if (window.mermaid) {
     };
     // (cx, cy) の下にある点を動かさずに拡大縮小する。
     const zoom = (factor, cx, cy) => {
-      moved = true;
       const next = Math.min(8, Math.max(min, scale * factor));
+      // 横向きのスワイプや、上限と下限での操作では、倍率は変わらない。
+      if (next !== scale) moved = true;
       x = cx - (cx - x) * next / scale;
       y = cy - (cy - y) * next / scale;
       scale = next;
@@ -289,7 +292,8 @@ pub const MERMAID_JS: &str = r#"if (window.mermaid) {
   if (run) {
     addEventListener("load", async () => {
       try {
-        await mermaid.run({querySelector: "pre.mermaid"});
+        // 生の HTML で書いた図 (<div class="mermaid"> など) も描くように、対象は既定 (.mermaid) に任せる。
+        await mermaid.run();
       } catch (e) {
         // 構文エラーの図があると reject する。ほかの図は描けているので、続ける。
         console.error(e);
@@ -1789,7 +1793,7 @@ mod tests {
         assert!(MERMAID_JS.contains(
             "mermaid.initialize({startOnLoad: !run, theme: matchMedia(\"(prefers-color-scheme: dark)\").matches ? \"dark\" : \"default\"});"
         ));
-        assert!(MERMAID_JS.contains("mermaid.run({querySelector: \"pre.mermaid\"})"));
+        assert!(MERMAID_JS.contains("await mermaid.run();"));
         assert!(csp_of(&out).contains("script-src 'nonce-N1'"));
     }
 
