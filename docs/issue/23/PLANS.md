@@ -7,7 +7,7 @@
 
 ## 背景と目的
 
-#20 で rviewer から写した `MERMAID_JS` に不具合が 2 件ある。rviewer では cbtks/rviewer#31 (コミット `fdb9752`) で直した。同じ修正を取り込む。
+#20 で rviewer から写した `MERMAID_JS` に不具合が 2 件ある。rviewer では cbtks/rviewer#31 (コミット `995931d`) で直した。同じ修正を取り込む。
 
 完了条件:
 
@@ -24,7 +24,7 @@
 | 1 | `load` の処理の `await mermaid.run();` (296 行) | 対象が `.mermaid` の全要素。外側の `div` を、中の図ごと原文とみなす |
 | 2 | `view` の `pointermove` の処理 | 1px でも動くと `moved = true` になり、`resize` が `reset` を呼ばなくなる |
 
-- rviewer の最新の `main` (`5616f8a`) と `MERMAID_JS` を比べた。名前 (`xv-` と `memo-`) を除く差は、この 2 件の修正だけ。そのまま取り込める。
+- rviewer の最新の `main` (`c7b2323`) と `MERMAID_JS` を比べた。名前 (`xv-` と `memo-`) を除く差は、この 2 件の修正だけ。そのまま取り込める。
 - rviewer では、2 件とも修正の前に再現し、後で直ることを確かめてある (1 は再現が Chrome だけ、修正の確認は Chrome と Firefox)。
 - 既存のテストで直すのは `safe_mermaid_nonce_cdn` だけ (1796 行で `await mermaid.run();` を見ている)。
 - text (HTML を文字として表示する設定) では `<div class="mermaid">` が文字になるので、1 は safe と raw だけで起きる。
@@ -43,7 +43,7 @@
 
 ## 方式
 
-比較不要: issue に直し方が書かれており、rviewer で同じ修正が済んでいる。`fdb9752` の `MERMAID_JS` の変更をそのまま取り込む。
+比較不要: issue に直し方が書かれており、rviewer で同じ修正が済んでいる。`995931d` の `MERMAID_JS` の変更をそのまま取り込む。
 
 - 中に別の `.mermaid` を含む要素を外した一覧を作り、`mermaid.run({nodes})` に渡す。入れ子でない `<div class="mermaid">` の図は、これまでどおり描く。
 - 押した位置から 4px 以上動くまでは、移動とみなさない (図も動かさない)。2 本の指の操作には、この制限をかけない。
@@ -74,10 +74,10 @@
 - 担当: general-purpose
 - 依存: S1
 - 対象: `crates/memo-core/src/preview.rs`
-- 作業: `git -C /home/chiba/git/rviewer show fdb9752 -- crates/rviewer-core/src/preview.rs` を見て、`MERMAID_JS` に同じ修正をする
+- 作業: `git -C /home/chiba/git/rviewer show 995931d -- crates/rviewer-core/src/preview.rs` を見て、`MERMAID_JS` に同じ修正をする
   - `view`: `points` の後に `start` と `dragging` を足す。`pointerdown` で、`points` が空のときに `start` に押した位置を入れ、`dragging` を `false` にする。`pointermove` で、`dragging` でなく、ポインターが 1 つで、`start` からの距離が 4px 未満なら何もせずに戻る。それ以外は `dragging = true` にして、今の処理を続ける。コメントも写す
   - `load` の処理: `await mermaid.run();` を、`nodes` を作る行と `await mermaid.run({nodes});` に替える。コメントも写す
-  - `MERMAID_JS` の doc コメント: 「コミット 727511d から写し、3 点を直した」の後に、入れ子の図の除外と、クリックの揺れの無視を rviewer の `fdb9752` から取り込んだことを足す
+  - `MERMAID_JS` の doc コメント: 「コミット 03859e3 から写し、3 点を直した」の後に、入れ子の図の除外と、クリックの揺れの無視を rviewer の `995931d` から取り込んだことを足す
   - テスト `safe_mermaid_nonce_cdn`: `await mermaid.run();` を見ている行を `await mermaid.run({nodes});` に替え、`.filter((e) => !e.querySelector(".mermaid"))` を含むことも見る
   - コミットする (`Mermaid の入れ子の図とクリックの揺れの扱いを直す (#23)`)
 - 完了条件: `cargo test -p memo-core preview::` と `make lint` が通る。rviewer の `MERMAID_JS` (`xv-` を `memo-` に置き換えたもの) との差が無い

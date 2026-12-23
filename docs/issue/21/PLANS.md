@@ -119,7 +119,7 @@ Store 版の xmemo は `PATH` に入らず、rviewer (cbtks/rviewer#29) や Powe
 
 ## 進捗ログ
 
-- 2026-12-23 S1: 完了。`main` (`d6159ff`) から作業ブランチを作った。
+- 2026-12-23 S1: 完了。`main` (`8337f6f`) から作業ブランチを作った。
 - 2026-12-23 S2: 完了。`xmemo_1.1.0.0_x64.msix` ができ、マニフェストに版とエイリアスが入っている。`Cargo.lock` の差分は 2 つの crate の版だけ。
 - 2026-12-23 S3: 完了。README、CLAUDE.md、STORE.md を直した。小さな変更なので、S2 と S3 はサブエージェントに出さずメインが行った。
 - 2026-12-23 S4: 完了。fmt、clippy、テスト全件が通った (memo-core 629 件、rmemo 332 件。5 件は ignored)。

@@ -65,7 +65,7 @@ pub const LN_CSS: &str = r#"body.memo-ln-on { padding-left: 4.5em; }
 /// Mermaid の図があるときに、`CSS` (と `LN_CSS`) の後に足す。`MERMAID_JS` が `memo-mm` を付けた要素を、
 /// 本文の幅を超えて、図の本来の幅 (`--memo-nat`) か窓の幅の小さい方まで広げる。印刷では広げない。
 /// `memo-zoom` は拡大表示を開ける図、`memo-view` は拡大表示の `<dialog>` の見た目。
-/// `MERMAID_JS` とともに cbtks/rviewer のコミット 727511d から写した。拡大表示の背景だけは `Canvas` に
+/// `MERMAID_JS` とともに cbtks/rviewer のコミット 03859e3 から写した。拡大表示の背景だけは `Canvas` に
 /// している (本文の背景色を指定していないので、ブラウザの既定の色なら明暗のどちらでも本文と揃う)。
 pub const MERMAID_CSS: &str = r#"/* --memo-gap は窓の左右に残す余白、1em はスクロールバーの分。左の margin で本文の中央に揃える */
 .memo-mm { --memo-gap: 1.5em; --memo-w: max(100%, min(100vw - 2 * var(--memo-gap) - 1em, var(--memo-nat)));
@@ -98,9 +98,9 @@ dialog.memo-view > svg { position: absolute; }
 /// ドラッグで移動、0 で元に戻す、Esc と「閉じる」で閉じる)。
 /// 図の配色はブラウザの明暗 (prefers-color-scheme) に合わせる。本文の CSS と同じく、アプリの
 /// 「外観」とは連動しない。mermaid.js を読めない (オフラインなど) ときは何もせず、原文のまま表示する。
-/// cbtks/rviewer のコミット 727511d から写し、3 点を直した (拡大表示の文字の書体と大きさ、生の HTML の
+/// cbtks/rviewer のコミット 03859e3 から写し、3 点を直した (拡大表示の文字の書体と大きさ、生の HTML の
 /// 図も描くこと、倍率の変わらない操作の後も窓の大きさに合わせ直すこと)。入れ子の図を描く対象から外すことと、
-/// クリックの揺れを移動とみなさないことは、rviewer のコミット fdb9752 から取り込んだ。
+/// クリックの揺れを移動とみなさないことは、rviewer のコミット 995931d から取り込んだ。
 pub const MERMAID_JS: &str = r#"if (window.mermaid) {
   // mermaid.run のある版 (10 以降) では自分で呼んで描き終わりを待つ。無い版は描くのを任せ、広げず、拡大表示も付けない。
   const run = typeof mermaid.run === "function";
