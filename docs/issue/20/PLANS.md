@@ -26,7 +26,7 @@
 - CSP と nonce は safe だけ (rviewer は text にも付く)。`style-src` は `'unsafe-inline'`、`script-src` は nonce だけ。
 - 本文の背景色は指定が無く、`color-scheme: light dark` によるブラウザの既定の色 (rviewer は `#fff` / `#0d1117` を指定している)。
 
-### 取り込み元 (rviewer の `727511d`)
+### 取り込み元 (rviewer の `03859e3`)
 
 - `crates/rviewer-core/src/preview.rs` の `MERMAID_CSS` と `MERMAID_JS`。rviewer の `/code-review` の指摘 (ピンチ、読み上げ、Enter の押し続け、窓の大きさの変更) を直した後の版。
 - `xv-` で始まる名前は `xv-mm`、`xv-gap`、`xv-w`、`xv-nat`、`xv-zoom`、`xv-view`、`xv-view-close`、`xv-ln-on`、`xv-ln-block` の 9 つだけ。`xv-` を `memo-` に置き換えれば、行番号のクラス名も rmemo のものになる。
@@ -76,7 +76,7 @@
 
 rviewer #27 で比較して決めた方式 (窓の幅まで広げる + クリックで拡大表示) を使う。issue が同じ方式を求めているので、比較はやり直さない。
 
-- `MERMAID_CSS` と `MERMAID_JS` を rviewer の `727511d` から写し、`xv-` を `memo-` に置き換える。図のある文書にだけ入れる。`<style>` の中の順は `CSS`、`LN_CSS` (行番号あり)、`MERMAID_CSS`。
+- `MERMAID_CSS` と `MERMAID_JS` を rviewer の `03859e3` から写し、`xv-` を `memo-` に置き換える。図のある文書にだけ入れる。`<style>` の中の順は `CSS`、`LN_CSS` (行番号あり)、`MERMAID_CSS`。
 - script は今の初期化の `<script>` の中身を `MERMAID_JS` に替える。数と nonce の付け方、CSP は変えない。
 - `if (window.mermaid)` の守りも取り込む。mermaid.js を読めないときに原文を表示する動きは今と同じ。
 - 広げる相手は `body` の直下の図だけ。行番号ありでは、包む `memo-ln-block` ごと広げるので、番号は図の左端に付いて動く。
@@ -122,7 +122,7 @@ rviewer #27 で比較して決めた方式 (窓の幅まで広げる + クリッ
 - 依存: S1
 - 対象: `crates/memo-core/src/preview.rs`、`crates/rmemo/src/tests_menu.rs`
 - 作業:
-  - `/home/chiba/git/rviewer/crates/rviewer-core/src/preview.rs` (コミット `727511d`) の `MERMAID_CSS` と `MERMAID_JS` を、doc コメントごと `LN_CSS` の後に写す。`xv-` を `memo-` に置き換える。写した元 (リポジトリとコミット) を doc コメントに書く。rviewer のリポジトリは読むだけで、変えない
+  - `/home/chiba/git/rviewer/crates/rviewer-core/src/preview.rs` (コミット `03859e3`) の `MERMAID_CSS` と `MERMAID_JS` を、doc コメントごと `LN_CSS` の後に写す。`xv-` を `memo-` に置き換える。写した元 (リポジトリとコミット) を doc コメントに書く。rviewer のリポジトリは読むだけで、変えない
   - `MERMAID_CSS` の先頭の空行を取る (rmemo の `CSS`、`LN_CSS` に合わせる)。`dialog` の背景は「方式」のとおり `Canvas` にし、ダーク用の `@media` の指定を消す
   - `render_html`: 初期化の script を `<script{attr}>{MERMAID_JS}</script>` にし、`found_mermaid` のときだけ `css` の最後に `MERMAID_CSS` を足す。配色の説明のコメントは `MERMAID_JS` の doc コメントに移す
   - 既存のテストを直す:
@@ -204,7 +204,7 @@ rviewer #27 で比較して決めた方式 (窓の幅まで広げる + クリッ
 - 2026-12-23 S2: 完了。`preview::` の 74 件、rmemo の `preview_` の 14 件、`make lint` が通った。rviewer との差は、名前、背景色 (`Canvas`)、先頭の空行、字下げだけ (script の本体は名前のほかは同一)。変更なしで通る見込みとしたテスト 5 件は、直さずに通った。
 - 2026-12-23 S4: 完了。S3 の確認と並べて行った。`make lint`、`make test` (memo-core 659 件、rmemo 333 件。5 件は ignored)、Windows 向けの check と clippy が通った。
 - 2026-12-23 S3 (利用者の確認): 横長、小さい、リストの中、リンクのある図を含む文書で、見やすさと操作を確かめ、OK とした (S5 の修正の前の版)。
-- 2026-12-23 S5: `/code-review` high の指摘は 4 件。(1) 拡大表示で図の文字が 16px から 13px に縮み、シーケンス図は等幅になる (`pre` の書体を複製に写していた)。`svg` の値を写すように直した。(2) 生の HTML の `<div class="mermaid">` の図が描かれなくなる。`mermaid.run()` を引数なしにし、これまでどおり描く (広げるのと拡大表示は `pre` の図だけ)。(1) と (2) は Chrome で再現と修正を確かめた。(3) 倍率の変わらない操作 (横のスワイプなど) の後に、窓の大きさに合わせ直さなくなる。直した。(4) README が未記載: S6 で書く。(1)〜(3) は rviewer の `727511d` にもある (S8 で扱う)。
+- 2026-12-23 S5: `/code-review` high の指摘は 4 件。(1) 拡大表示で図の文字が 16px から 13px に縮み、シーケンス図は等幅になる (`pre` の書体を複製に写していた)。`svg` の値を写すように直した。(2) 生の HTML の `<div class="mermaid">` の図が描かれなくなる。`mermaid.run()` を引数なしにし、これまでどおり描く (広げるのと拡大表示は `pre` の図だけ)。(1) と (2) は Chrome で再現と修正を確かめた。(3) 倍率の変わらない操作 (横のスワイプなど) の後に、窓の大きさに合わせ直さなくなる。直した。(4) README が未記載: S6 で書く。(1)〜(3) は rviewer の `03859e3` にもある (S8 で扱う)。
 - 2026-12-23 S4 (S5 の修正の後): 同じ項目をやり直し、すべて通った (memo-core 659 件、rmemo 333 件。5 件は ignored)。
 - 2026-12-23 S6: 完了。`README.md` (「Markdown のプレビュー」と「元の memo との違い」) と `CLAUDE.md` を直した。
 - 2026-12-23 S3 (自動の確認): 完了。S5 の修正の後の HTML を、headless の Chrome 159 と Firefox 162 に本物の入力を送って確かめた。行番号の有無 × text / safe / raw × 窓の幅 3 通りで、横スクロールと、番号と図の重なりは無し。幅 4669px の図は、1920px の窓で 40% (行番号ありは 37%)、1200px で 24% (22%)、800px で 15〜16% (15%)。小さい図と縦長の図は 100%。「方式」の表の操作のすべて、フォーカスとスクロール位置の復元、リンクでは開かないこと、S5 で直した 3 点は、両方とも期待どおり。ダークでは、拡大表示と本文の背景が同じ色 (Chrome は `rgb(18, 18, 18)`、Firefox は `rgb(28, 27, 34)`)。Chrome では、CSP の違反が無いこと、印刷で広がらないこと、mermaid.js を読めないときの原文の表示も確かめた。確かめていないのは、Windows での表示、10 より前の版の `mermaid.min.js`、Firefox の印刷と CSP。
