@@ -109,7 +109,7 @@ Microsoft Store 向けの MSIX (x64、署名なし。署名は Store が行う)�
 
 | ファイル | 内容 |
 |---|---|
-| `Package.appxmanifest` | マニフェスト。製品 ID、`MinVersion` (Windows 11、`10.0.22000.0`)、「プログラムから開く」の関連付け (`.txt` `.md` `.markdown` `.log`。既定のアプリは変えない)、capability (`internetClient` と `runFullTrust`)。言語は、画面に合わせて `ja-JP` だけ。画像の作り方は先頭のコメント |
+| `Package.appxmanifest` | マニフェスト。製品 ID、`MinVersion` (Windows 11、`10.0.22000.0`)、「プログラムから開く」の関連付け (`.txt` `.md` `.markdown` `.log`。既定のアプリは変えない)、`xmemo` コマンドで起動するための実行エイリアス (`uap5` の `windows.appExecutionAlias`、`xmemo.exe`)、capability (`internetClient` と `runFullTrust`)。言語は、画面に合わせて `ja-JP` だけ。画像の作り方は先頭のコメント |
 | `Assets/` | `xmemo.svg` から winapp CLI 0.8.0 (`winapp manifest update-assets`) で作った画像 |
 | `about.toml`, `about.hbs` | 依存ライブラリのライセンスの一覧 (`THIRD-PARTY-NOTICES.txt`) を作る cargo-about の設定とひな形 |
 | `package.ps1` | リリース ビルド (`x86_64-pc-windows-msvc`)、レイアウト (`xmemo.exe`、`LICENSE`、`THIRD-PARTY-NOTICES.txt`、`COPYRIGHT-library.html`、画像) の作成、MSIX の作成 (`-Run` で登録と起動)。Windows PowerShell 5.1 で読めるよう、BOM 付きの UTF-8 で保存する |

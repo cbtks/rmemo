@@ -58,7 +58,7 @@ Store 版の xmemo は `PATH` に入らず、rviewer (cbtks/rviewer#29) や Powe
   - エイリアスと版は、別のコミットにする
 - 完了条件: `Cargo.lock` の差分が `rmemo` と `memo-core` の版だけ。`package.ps1` で `target\dist\xmemo_1.1.0.0_x64.msix` ができ、中の `AppxManifest.xml` にエイリアスがある
 
-### S3. ドキュメント  [ ] 未着手
+### S3. ドキュメント  [x] 完了
 - 担当: general-purpose / 依存: S2
 - 作業:
   - `README.md` 76 行: 「`PATH` に入りません」を、「PowerShell や『ファイル名を指定して実行』から `xmemo [ファイル...]` で起動できる。設定の『アプリ実行エイリアス』で切れる」に替える。版の確かめ方は残す
@@ -68,7 +68,7 @@ Store 版の xmemo は `PATH` に入らず、rviewer (cbtks/rviewer#29) や Powe
   - `PRIVACY.md` は変えない (保存するものと通信先が変わらない)
 - 完了条件: 記載がマニフェストと一致し、`cargo test -p memo-core readme_key_tables` が通る
 
-### S4. テスト全件  [ ] 未着手
+### S4. テスト全件  [x] 完了
 - 担当: メイン / 依存: S3
 - 作業: fmt と clippy を通す。`cargo test --workspace --no-run` でビルドしてから、`memo-core` と `rmemo` のテストを並べて実行する。マニフェストの形は、S2 と CI の `msix` ジョブの `winapp package` で確かめるので、新しいテストは足さない
 - 完了条件: すべて成功。`reconnect_gives_up_when_server_gone` だけの失敗は既知 (#25) なので、単独で再実行して確かめる
@@ -120,6 +120,8 @@ Store 版の xmemo は `PATH` に入らず、rviewer (cbtks/rviewer#29) や Powe
 ## 進捗ログ
 
 - 2026-12-23 S1: 完了。`main` (`d6159ff`) から作業ブランチを作った。
+- 2026-12-23 S3: 完了。README、CLAUDE.md、STORE.md を直した。小さな変更なので、S2 と S3 はサブエージェントに出さずメインが行った。
+- 2026-12-23 S4: 完了。fmt、clippy、テスト全件が通った (memo-core 629 件、rmemo 332 件。5 件は ignored)。
 
 ## 改訂履歴
 
