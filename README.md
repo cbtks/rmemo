@@ -289,7 +289,7 @@ M-p (メニューの「表示」→「Markdown をプレビュー」) で、い�
   - Windows: `%LOCALAPPDATA%\xmemo\mermaid.min.js`
   - Windows の Microsoft Store 版: `%LOCALAPPDATA%\Packages\cbtks.xmemo_z197jy3cq298p\LocalCache\Local\xmemo\mermaid.min.js` (アンインストールすると消える)
   - 環境変数 `RMEMO_DIR` では変わらない。
-- Mermaid の図のうち、本文の幅より大きいものは、図の本来の大きさか窓の幅の、小さいほうまで広げる。行番号は図の左端に付く。リストや引用、`<details>` などの中の図と、印刷では広げない。
+- Mermaid の図のうち、本文の幅より大きいものは、図の本来の大きさか窓の幅の、小さいほうまで広げる。行番号は図の左端に付く。リストや引用の中の図、`<details>` や `<div>` などの HTML のタグで囲んだ図と、印刷では広げない。
 - Mermaid の図をクリックするか、図にフォーカスして Enter か Space を押すと、窓全体に拡大表示する。図の中のリンクは、クリックするとリンク先を開く。
 
   | 操作 | 動き |
