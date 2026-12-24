@@ -2717,3 +2717,59 @@ fn open_request_opens_remote_file() {
     assert_eq!(ids.len(), 1);
     assert_eq!(r.text(ids[0]), "alpha\n");
 }
+
+#[test]
+fn remote_arg_loads_only_the_shown_tab_even_if_others_exist() {
+    let r = R::key();
+    std::fs::write(r.file("c.txt"), "gamma\n").unwrap();
+    std::fs::write(r.file("d.txt"), "delta\n").unwrap();
+    r.startup(&[r.remote_arg("a.txt")]);
+    r.settle();
+    let a = r.ids()[0];
+    assert!(matches!(r.state(a), LoadState::Failed(_)));
+    // 失敗したタブと新しいタブを渡しても、読み込むのは最後のタブだけ
+    std::fs::write(r.file("a.txt"), "alpha\n").unwrap();
+    r.run(|app| app.open_targets(&[r.remote_arg("a.txt"), r.remote_arg("c.txt")]));
+    let c = r.ids()[1];
+    assert_eq!(r.state(c), LoadState::Loading);
+    r.settle();
+    assert_eq!(r.text(c), "gamma\n");
+    assert_eq!(r.state(a), LoadState::Unloaded);
+    // 失敗していたタブも、表示すれば読み込む
+    r.select(a);
+    r.settle();
+    assert_eq!(r.text(a), "alpha\n");
+}
+
+#[test]
+fn remote_arg_waits_while_a_dialog_or_quit_is_in_progress() {
+    let r = R::key();
+    std::fs::write(r.file("a.txt"), "alpha\n").unwrap();
+    std::fs::write(r.file("b.txt"), "beta\n").unwrap();
+    // 終了の確認の途中
+    r.run(|app| {
+        app.quitting = true;
+        app.handle_request(Request::Open(vec![r.remote_arg("a.txt")]));
+    });
+    let a = r.ids()[0];
+    assert_eq!(r.state(a), LoadState::Waiting);
+    assert!(!r.busy());
+    r.run(|app| app.load_again(a, false));
+    assert_eq!(r.state(a), LoadState::Waiting); // まだ終わっていない
+    r.run(|app| {
+        app.quitting = false;
+        app.load_again(a, false);
+    });
+    r.settle();
+    assert_eq!(r.text(a), "alpha\n");
+    // 確認のダイアログを出している間
+    r.f.ui.set_dlg_visible(true);
+    r.run(|app| app.handle_request(Request::Open(vec![r.remote_arg("b.txt")])));
+    let b = r.ids()[1];
+    assert_eq!(r.state(b), LoadState::Waiting);
+    assert!(!r.busy());
+    r.f.ui.set_dlg_visible(false);
+    r.run(|app| app.load_again(b, false));
+    r.settle();
+    assert_eq!(r.text(b), "beta\n");
+}
