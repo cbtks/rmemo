@@ -198,6 +198,9 @@ impl SftpServer {
     /// 切断のメッセージは送らず、ソケットを閉じる。russh のサーバーは、メッセージを送ると
     /// クライアントが閉じるのを待つ。1 スレッドのテストでは、ここで待つ間クライアントも止まるので、
     /// 互いに待ち続けてしまう。
+    ///
+    /// 待つのは SSH の接続だけ。既に受け取っていた SFTP の操作 (`delay_once` で待たせたものなど) は、
+    /// 戻った後に動くことがある。
     pub fn drop_connections(&self) {
         let (done, closed) = std::sync::mpsc::channel();
         let _ = self.shared.kill.send(done);
@@ -260,6 +263,7 @@ async fn serve(
                         _ = &mut session => {}
                         done = kill.recv() => {
                             drop(session); // ソケットを閉じる
+                            drop(kill); // 接続の数 (`receiver_count`) から外す
                             drop(done);
                         }
                     }
@@ -1492,7 +1496,9 @@ mod tests {
             let s = sftp(&h).await;
             s.write("/home/user/a", b"A").await.unwrap();
             // クライアントが切断に気付く前でも、戻った後の操作は届かない
+            assert_eq!(env.server().shared.kill.receiver_count(), 1);
             env.drop_connections();
+            assert_eq!(env.server().shared.kill.receiver_count(), 0);
             assert!(s.read("/home/user/a").await.is_err());
         }
         pw(&env).await; // 待ち受けは続いている
