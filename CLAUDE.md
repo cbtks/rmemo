@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-rmemo (リポジトリと crate の名前。実行ファイルと画面に出る名前は xmemo) は、Python 製のテキストエディタ memo (cbtks/memo) を Rust と Slint で作り直したもの。Ubuntu (Wayland) と Windows 11 で動く。利用者向けの説明は `README.md`。設計の経緯と、元の版との違いの記録は `docs/issue/1/PLANS.md` (進捗ログ) と `docs/issue/1/WINDOWS-REPORT.md`。リモートのファイル (remote-ssh) は `docs/issue/2/PLANS.md`。Windows の配布物 (アイコン、Microsoft Store 向けの MSIX) と名前の変更は `docs/issue/12/PLANS.md`。
+rmemo (リポジトリと crate の名前。実行ファイルと画面に出る名前は xmemo) は、Python 製のテキストエディタ memo (cbtks/memo) を Rust と Slint で作り直したもの。Ubuntu (Wayland) と Windows 11 で動く。利用者向けの説明は `README.md`。設計の経緯と、元の版との違いの記録は `docs/issue/1/PLANS.md` (進捗ログ) と `docs/issue/1/WINDOWS-REPORT.md`。リモートのファイル (remote-ssh) は `docs/issue/2/PLANS.md`、引数で開く `/ssh:...` は `docs/issue/28/PLANS.md`。Windows の配布物 (アイコン、Microsoft Store 向けの MSIX) と名前の変更は `docs/issue/12/PLANS.md`。
 
 ## コマンド
 
@@ -67,8 +67,8 @@ rmemo (リポジトリと crate の名前。実行ファイルと画面に出る
 | `layout` | 折り返し (UAX#14 と禁則処理)、表示行単位の移動とスクロール |
 | `selection` | 単語と行の選択 |
 | `tabstrip` | タブの帯のレイアウト (◀ ▶ ▼) |
-| `instance` | 二重起動の防止 (Linux はソケット、Windows は名前付きパイプ。JSON と認証) |
-| `location` | リモートの場所 (`RemoteLocation`、`DocPath`)。`/ssh:` の表記の解析と整形 |
+| `instance` | 二重起動の防止 (Linux はソケット、Windows は名前付きパイプ。JSON と認証)。開くものは `OpenTarget` で受け渡す。`/ssh:` で始まるローカルのパスは `/./ssh:...` にして送る |
+| `location` | リモートの場所 (`RemoteLocation`、`DocPath`)。`/ssh:` の表記の解析と整形。引数で渡された開くもの (`OpenTarget`。ローカル、リモート、誤った表記) |
 | `sshconfig` | `~/.ssh/config` の解析 (自前。`russh-config` は使わない) |
 | `remote` | SFTP。`mod` (接続のプール、`RemoteManager`)、`auth` (認証)、`connect` (ProxyJump)、`hostkey` (known_hosts)、`fs` (読み書き、原子的な保存)、`worker` (ワーカースレッド 1 本の実行器)、`testkit` (試験用のサーバー。feature `testkit`) |
 | `localfs` | ローカルのファイルの一覧と、ダイアログ用の補助 |
@@ -79,7 +79,7 @@ rmemo (リポジトリと crate の名前。実行ファイルと画面に出る
 | ファイル | 内容 |
 |---|---|
 | `ui/*.slint` | ウィンドウ、タブの帯、編集領域、ダイアログ、フォントの選択、ヘルプと About |
-| `main.rs`, `startup.rs` | 起動、二重起動の受け口、ウィンドウを前面に出す処理 |
+| `main.rs`, `startup.rs` | 起動、二重起動の受け口、引数のファイルと場所を開く処理、ウィンドウを前面に出す処理 |
 | `app.rs` | 画面の状態、キーの振り分け、コマンドの実行 |
 | `keys.rs`, `winit_hook.rs` | Slint / winit のキーイベントを `KeyInput` に変える。CapsLock を Ctrl にする処理と、IME の変換中の文字 |
 | `view.rs`, `metrics.rs` | 編集領域の描画のモデル、文字の幅の測定 |
