@@ -1681,7 +1681,11 @@ impl R {
     /// session.json を書いて復元する。表示したメッセージ。
     fn restore(&self, tabs: &[(String, usize)], active: usize) -> Vec<String> {
         self.write_session(tabs, active);
-        self.run(|a| a.restore_session())
+        self.run(|a| {
+            let msgs = a.restore_session();
+            a.open_targets(&[]); // 引数なしの起動と同じ。表示するタブの読み込みを始める
+            msgs
+        })
     }
 
     fn write_session(&self, tabs: &[(String, usize)], active: usize) {
@@ -2582,12 +2586,18 @@ fn startup_with_local_last_arg_does_not_load_remote() {
 }
 
 #[test]
-fn startup_remote_arg_waits_while_restored_tab_is_loading() {
+fn remote_arg_waits_while_restored_tab_is_loading() {
     let r = R::key();
     std::fs::write(r.file("a.txt"), "alpha\n").unwrap();
     std::fs::write(r.file("b.txt"), "beta\n").unwrap();
     r.write_session(&[entry(&r, "a.txt", 0)], 0);
-    assert_eq!(r.startup(&[r.remote_arg("b.txt")]), LoadState::Waiting);
+    assert_eq!(r.startup(&[]), LoadState::Loading);
+    // 読み込んでいる間に、別の起動から届く
+    let state = r.run(|app| {
+        app.handle_request(Request::Open(vec![r.remote_arg("b.txt")]));
+        app.ed().load_state().clone()
+    });
+    assert_eq!(state, LoadState::Waiting);
     let ids = r.ids();
     let (a, b) = (ids[0], ids[1]);
     assert_eq!(r.state(a), LoadState::Loading);
@@ -2799,4 +2809,27 @@ fn local_file_named_like_a_remote_location_stays_local_in_session() {
     );
     assert!(!r.busy());
     assert_eq!(r.remote_tabs(), 0);
+}
+
+/// 前回表示していたリモートのタブも、引数で別のタブが表示されるなら接続しない。
+#[test]
+fn startup_does_not_load_restored_tab_hidden_by_args() {
+    let r = R::key();
+    std::fs::write(r.file("a.txt"), "alpha\n").unwrap();
+    std::fs::write(r.file("b.txt"), "beta\n").unwrap();
+    let local = r.f.data.join("local.txt");
+    std::fs::create_dir_all(&r.f.data).unwrap();
+    std::fs::write(&local, "local\n").unwrap();
+    r.write_session(&[entry(&r, "a.txt", 0)], 0);
+    r.startup(&[r.remote_arg("b.txt"), OpenTarget::Local(local)]);
+    let ids = r.ids();
+    assert_eq!(ids.len(), 3);
+    assert_eq!(r.f.app.borrow().cur, 2);
+    assert!(!r.busy(), "表示していないタブのために接続した");
+    assert_eq!(r.state(ids[0]), LoadState::Unloaded);
+    assert_eq!(r.state(ids[1]), LoadState::Unloaded);
+    // 表示すれば読み込む
+    r.select(ids[0]);
+    r.settle();
+    assert_eq!(r.text(ids[0]), "alpha\n");
 }

@@ -243,14 +243,14 @@ impl App {
     }
 
     /// session.json と `memo-*.txt` からタブを復元する。表示したメッセージを返す。
+    ///
+    /// 表示中のタブが未読み込みのリモートでも、読み込みは始めない。引数で別のタブが表示されることが
+    /// あるので、起動の処理 (`startup`) が、表示するタブを決めてから始める (#28)。
     pub fn restore_session(&mut self) -> Vec<String> {
         self.session_ready = false;
         let msgs = self.restore_inner();
         self.session_ready = true;
         self.save_session_now();
-        // 起動時に表示される未読み込みのリモートのタブは、ここで読み込みを始める (元の版の
-        // `window.py` の `restore_session` と同じ。接続するのは表示するタブだけ)
-        self.ensure_current_loaded();
         msgs
     }
 

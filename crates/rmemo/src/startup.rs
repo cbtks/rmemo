@@ -31,8 +31,9 @@ impl App {
         for t in targets {
             self.open_target(t);
         }
-        // タブの切り替えで頼んだ読み込みは、`App` を借りている間 (起動時) は次の pump まで動かない
-        // ので、直接始める (`restore_session` と同じ)
+        // 表示するタブが決まったので、未読み込みのリモートなら読み込みを始める (起動時は、復元した
+        // タブもここで始める)。タブの切り替えで頼んだ読み込みは、`App` を借りている間 (起動時) は
+        // 次の pump まで動かないので、直接始める
         self.ensure_current_loaded();
         self.refresh(true);
     }
