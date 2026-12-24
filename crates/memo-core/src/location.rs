@@ -13,6 +13,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use crate::osdep::Os;
+use crate::preview::abspath;
 
 /// リモートの表記の接頭辞。
 pub const PREFIX: &str = "/ssh:";
@@ -340,12 +341,68 @@ impl DocPath {
     }
 }
 
+/// ローカルのパスの文字列。`/ssh:` で始まるパスは、リモートの表記と取り違えないように
+/// `/./ssh:...` にする (同じファイルを指す)。session.json と二重起動の受け渡しで使う。
+pub fn local_to_text(path: &Path) -> String {
+    let s = path.to_string_lossy();
+    if s.starts_with(PREFIX) {
+        format!("/.{s}")
+    } else {
+        s.into_owned()
+    }
+}
+
+/// `local_to_text` の逆。`/./ssh:...` を `/ssh:...` に戻す。ほかは変えない。
+pub fn local_from_text(text: &str) -> PathBuf {
+    match text.strip_prefix("/.") {
+        Some(rest) if rest.starts_with(PREFIX) => PathBuf::from(rest),
+        _ => PathBuf::from(text),
+    }
+}
+
 /// session.json に書く文字列 (`parse` の逆)。
 impl fmt::Display for DocPath {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            DocPath::Local(p) => write!(f, "{}", p.display()),
+            DocPath::Local(p) => f.write_str(&local_to_text(p)),
             DocPath::Remote(r) => r.fmt(f),
+        }
+    }
+}
+
+/// コマンドラインの引数や、二重起動の受け渡しで指定された、開くもの。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OpenTarget {
+    /// ローカルのパス (絶対パス)。
+    Local(PathBuf),
+    Remote(RemoteLocation),
+    /// `/ssh:` で始まるが、表記が誤っているもの。
+    Invalid {
+        text: String,
+        reason: String,
+    },
+}
+
+impl OpenTarget {
+    /// `/ssh:` で始まればリモート。それ以外はローカル。
+    ///
+    /// 判定は絶対パスにする前の文字列で行う。`/./ssh:...` や、作業ディレクトリと合わせて
+    /// `/ssh:...` になる相対パスはローカルになる。
+    pub fn from_arg(arg: &Path) -> OpenTarget {
+        let bytes = arg.as_os_str().as_encoded_bytes();
+        if !bytes.starts_with(PREFIX.as_bytes()) {
+            return OpenTarget::Local(abspath(arg));
+        }
+        let invalid = |reason: String| OpenTarget::Invalid {
+            text: arg.to_string_lossy().into_owned(),
+            reason,
+        };
+        match arg.to_str() {
+            Some(text) => match RemoteLocation::parse_rest(text) {
+                Ok(loc) => OpenTarget::Remote(loc),
+                Err(e) => invalid(e.0),
+            },
+            None => invalid("場所が UTF-8 ではありません".into()),
         }
     }
 }
@@ -613,6 +670,77 @@ mod tests {
         // Windows ではドライブ名が付く (絶対化)
         #[cfg(unix)]
         assert_eq!(p("/home/u/a.txt").to_string(), "/home/u/a.txt");
+    }
+
+    fn arg(s: &str) -> OpenTarget {
+        OpenTarget::from_arg(Path::new(s))
+    }
+
+    #[test]
+    fn open_target_local() {
+        for s in ["a.txt", "sub/../a.txt", "ssh:h:/a", "/ssh/a"] {
+            assert_eq!(arg(s), OpenTarget::Local(abspath(Path::new(s))), "{s}");
+        }
+        let abs = std::env::temp_dir().join("a.txt");
+        assert_eq!(OpenTarget::from_arg(&abs), OpenTarget::Local(abs.clone()));
+        let OpenTarget::Local(rel) = arg("a.txt") else {
+            panic!("not local");
+        };
+        assert!(rel.is_absolute());
+    }
+
+    #[test]
+    fn open_target_remote() {
+        for s in ["/ssh:u@h#22:/a", "/ssh:[::1]:/tmp/a"] {
+            assert_eq!(arg(s), OpenTarget::Remote(remote(s)), "{s}");
+        }
+        assert_eq!(
+            arg("/ssh:h"),
+            OpenTarget::Invalid {
+                text: "/ssh:h".into(),
+                reason: "ホストの後に ':' とパスが必要です (/ssh:host:/path)".into(),
+            }
+        );
+    }
+
+    #[test]
+    fn local_text_is_not_confused_with_remote() {
+        let local = DocPath::Local(PathBuf::from("/ssh:h:/a"));
+        assert_eq!(local.to_string(), "/./ssh:h:/a");
+        assert_eq!(local.display_full(), "/ssh:h:/a"); // 画面にはそのまま出す
+        assert_ne!(local.to_string(), p("/ssh:h:/a").to_string());
+        assert_eq!(local_from_text("/./ssh:h:/a").to_str(), Some("/ssh:h:/a"));
+        for s in ["/home/u/a.txt", "/./a", "/ssh/a", "ssh:h:/a", "C:\\a.txt"] {
+            assert_eq!(local_to_text(Path::new(s)), s);
+            assert_eq!(local_from_text(s).to_str(), Some(s));
+        }
+        #[cfg(unix)]
+        {
+            let DocPath::Local(back) = p(&local.to_string()) else {
+                panic!("リモートになった");
+            };
+            assert_eq!(back.to_str(), Some("/ssh:h:/a"));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn open_target_local_ssh_name_and_non_utf8() {
+        use std::os::unix::ffi::OsStrExt;
+        assert_eq!(
+            arg("/./ssh:h:/a"),
+            OpenTarget::Local(PathBuf::from("/ssh:h:/a"))
+        );
+        let raw = |b: &'static [u8]| Path::new(std::ffi::OsStr::from_bytes(b));
+        assert!(matches!(
+            OpenTarget::from_arg(raw(b"/ssh:h:/\xff")),
+            OpenTarget::Invalid { .. }
+        ));
+        // ローカルのパスは、UTF-8 でなくてもそのまま
+        assert_eq!(
+            OpenTarget::from_arg(raw(b"/tmp/\xff")),
+            OpenTarget::Local(raw(b"/tmp/\xff").to_path_buf())
+        );
     }
 
     // test_display

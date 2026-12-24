@@ -2,7 +2,7 @@
 
 [English](#privacy-policy-of-xmemo)
 
-最終更新: 2026-12-22
+最終更新: 2026-12-24
 
 xmemo は、マルチタブのテキストエディタです (リポジトリの名前は rmemo)。このポリシーは、Windows 版 (Microsoft Store 版を含む) と Ubuntu 版に当てはまります。
 
@@ -23,7 +23,7 @@ xmemo は、次の情報を、文書の編集と保存のためだけに使い�
 
 ## 通信
 
-- SSH: 利用者がファイルのダイアログで指定した接続先と、`~/.ssh/config` で指定した踏み台に、暗号化した SSH (SFTP) で接続します。起動したときには接続しません。前回開いていたリモートのタブは、そのタブを表示したときに読み込むので、そのときに接続します。接続している間は、30 秒ごとに keepalive を送ります。
+- SSH: 利用者がファイルのダイアログかコマンドラインの引数 (`/ssh:...`) で指定した接続先と、`~/.ssh/config` で指定した踏み台に、暗号化した SSH (SFTP) で接続します。リモートのタブは、表示したときに接続して読み込みます。そのため、起動して初めに表示するタブがリモートのファイルのとき (引数で指定したときや、前回表示していたタブを復元したとき) は、起動してすぐに接続します。表示していないタブのためには接続しません。接続している間は、30 秒ごとに keepalive を送ります。
 - 接続先のサーバーには、IP アドレス、ユーザー名、開いたり保存したりしたファイルのパスと中身など、その操作に必要な情報が伝わります。接続先での扱いは、それぞれの運営者の方針によります。
 - これ以外に、xmemo 自身が通信することはありません (更新の確認もしません。Microsoft Store 版の更新は Microsoft Store が行います)。
 
@@ -78,7 +78,7 @@ Microsoft Store からの入手と更新、Windows の診断データは、[Micr
 
 [日本語](#xmemo-のプライバシー-ポリシー)
 
-Last updated: 2026-12-22
+Last updated: 2026-12-24
 
 xmemo is a multi-tab text editor (its repository is named rmemo). This policy applies to the Windows version (including the Microsoft Store version) and the Ubuntu version.
 
@@ -99,7 +99,7 @@ xmemo uses the following only to edit and save your documents.
 
 ## Network connections
 
-- SSH: xmemo connects over encrypted SSH (SFTP) to the hosts you specify in the file dialog, and to the jump hosts specified in `~/.ssh/config`. It does not connect at startup. Remote tabs from the previous session are loaded when you display them, and xmemo connects at that time. While connected, it sends a keepalive every 30 seconds.
+- SSH: xmemo connects over encrypted SSH (SFTP) to the hosts you specify in the file dialog or in command-line arguments (`/ssh:...`), and to the jump hosts specified in `~/.ssh/config`. Remote tabs are loaded when they are displayed, and xmemo connects at that time. This means that it connects right after startup if the first tab displayed is a remote file (one specified as an argument, or the tab restored from the previous session). It does not connect for tabs that are not displayed. While connected, it sends a keepalive every 30 seconds.
 - The servers you connect to receive what the operation requires, such as your IP address, your user name, and the paths and contents of the files you open or save. How they handle it is up to their operators.
 - xmemo itself makes no other connections (it does not check for updates; the Microsoft Store version is updated by the Microsoft Store).
 

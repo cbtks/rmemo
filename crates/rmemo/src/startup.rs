@@ -4,12 +4,15 @@
 //! (ウィンドウを作らない、`main.rs`) → セッションの復元 → コマンドラインのファイルを開く
 //! (空の無名タブがあれば置き換える) → ウィンドウを出す。自分が本体なら、100ms ごとに
 //! 他の起動から届いた要求を取り、ファイルを開いてウィンドウを前面に出す。
+//!
+//! リモートの場所 (`/ssh:...`) は未読み込みのタブにして、最後に表示したタブだけを読み込む。ほかの
+//! タブは、表示したときに読み込む。既に開いている場所を指定したときは、そのタブへ移る。
+//! 表記の誤った場所はエラーを出して、残りを開く。
 
-use std::path::PathBuf;
 use std::time::Duration;
 
 use memo_core::instance::{Request, Server};
-use memo_core::preview::abspath;
+use memo_core::location::OpenTarget;
 
 use crate::app::App;
 
@@ -17,18 +20,35 @@ use crate::app::App;
 pub const POLL_MS: u64 = 100;
 
 impl App {
-    /// 復元してから、コマンドラインのファイル (相対パスは作業ディレクトリから) を開く。
-    pub fn startup(&mut self, files: &[PathBuf]) {
+    /// 復元してから、コマンドラインのファイルを開く。
+    pub fn startup(&mut self, files: &[OpenTarget]) {
         self.restore_session();
-        self.open_files(files);
+        self.open_targets(files);
     }
 
-    /// ファイルを順に開く。相対パスは絶対にする。
-    pub fn open_files(&mut self, files: &[PathBuf]) {
-        for f in files {
-            self.open_path(&abspath(f));
+    /// ファイルと場所を順に開く。
+    pub fn open_targets(&mut self, targets: &[OpenTarget]) {
+        for t in targets {
+            self.open_target(t);
         }
+        // 表示するタブが決まったので、未読み込みのリモートなら読み込みを始める (起動時は、復元した
+        // タブもここで始める)。タブの切り替えで頼んだ読み込みは、`App` を借りている間 (起動時) は
+        // 次の pump まで動かないので、直接始める
+        self.ensure_current_loaded();
         self.refresh(true);
+    }
+
+    fn open_target(&mut self, target: &OpenTarget) {
+        match target {
+            OpenTarget::Local(path) => {
+                self.open_path(path);
+            }
+            OpenTarget::Remote(loc) => self.open_remote_tab(loc.clone()),
+            OpenTarget::Invalid { text, reason } => {
+                self.dialogs
+                    .error(&format!("場所が不正です: {text}: {reason}"));
+            }
+        }
     }
 
     /// 二重起動の防止の待ち受けを持ち、timer で要求を取り始める。
@@ -59,10 +79,7 @@ impl App {
     /// 1 つの要求を処理する。どちらもウィンドウを前面に出す。
     pub fn handle_request(&mut self, req: Request) {
         if let Request::Open(files) = req {
-            for f in files {
-                self.open_path(&f);
-            }
-            self.refresh(true);
+            self.open_targets(&files);
         }
         self.raise_window();
     }

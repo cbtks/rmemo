@@ -17,8 +17,9 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 use memo_core::editor::AutosavePlan;
+use memo_core::instance::Request;
 use memo_core::keymap::Scheme;
-use memo_core::location::{DocPath, RemoteLocation};
+use memo_core::location::{DocPath, OpenTarget, RemoteLocation};
 use memo_core::remote::testkit::{FileAttributes, PASSWORD, SftpEnv};
 use memo_core::remote::worker::{BUSY_MSG, BUSY_SAVE_MSG, CANCELLED_MSG, Job, JobCtx, JobResult};
 use memo_core::remote::{self, RemoteError, RemoteOptions, SecretKind};
@@ -1679,6 +1680,15 @@ use memo_core::editor::{Editor, LoadState};
 impl R {
     /// session.json を書いて復元する。表示したメッセージ。
     fn restore(&self, tabs: &[(String, usize)], active: usize) -> Vec<String> {
+        self.write_session(tabs, active);
+        self.run(|a| {
+            let msgs = a.restore_session();
+            a.open_targets(&[]); // 引数なしの起動と同じ。表示するタブの読み込みを始める
+            msgs
+        })
+    }
+
+    fn write_session(&self, tabs: &[(String, usize)], active: usize) {
         let entries: Vec<String> = tabs
             .iter()
             .map(|(p, c)| {
@@ -1694,7 +1704,6 @@ impl R {
         );
         std::fs::create_dir_all(&self.f.data).unwrap();
         std::fs::write(self.f.data.join("session.json"), json).unwrap();
-        self.run(|a| a.restore_session())
     }
 
     fn ids(&self) -> Vec<u64> {
@@ -2484,4 +2493,343 @@ fn c_g_during_remote_save_lets_the_save_finish_and_clean_up() {
     r.env.knobs().lock().unwrap().delay = Duration::ZERO;
     assert!(r.start());
     r.pump();
+}
+
+// ---- コマンドライン引数と、二重起動で渡されたリモートの場所 (#28) ----
+
+impl R {
+    fn remote_arg(&self, name: &str) -> OpenTarget {
+        OpenTarget::Remote(self.rloc(name))
+    }
+
+    /// 起動する。戻る前の (後回しの処理が動く前の) 表示中のタブの読み込みの状態。
+    fn startup(&self, targets: &[OpenTarget]) -> LoadState {
+        self.run(|a| {
+            a.startup(targets);
+            a.ed().load_state().clone()
+        })
+    }
+}
+
+#[test]
+fn startup_remote_arg_replaces_blank_tab_and_loads() {
+    let r = R::key();
+    std::fs::write(r.file("a.txt"), "alpha\r\nbeta\r\n").unwrap();
+    // 読み込みは、後回しの処理を待たずに始まっている
+    assert_eq!(r.startup(&[r.remote_arg("a.txt")]), LoadState::Loading);
+    let ids = r.ids();
+    assert_eq!(ids.len(), 1);
+    let a = ids[0];
+    // 読み込みの前から、場所はセッションに書かれている
+    let want = (vec![r.rloc("a.txt").to_string()], 0);
+    assert_eq!(r.session_paths(), want);
+    r.settle();
+    assert_eq!(r.state(a), LoadState::Loaded);
+    assert_eq!(r.path(a), Some(DocPath::Remote(r.rloc("a.txt"))));
+    assert_eq!(r.text(a), "alpha\nbeta\n");
+    assert_eq!(r.with_ed(a, |e| e.newline), Newline::Crlf);
+    assert!(!r.modified(a));
+    assert_eq!(r.session_paths(), want);
+    assert!(r.errors().is_empty());
+}
+
+#[test]
+fn startup_mixed_args_keep_order_and_load_only_the_shown_tab() {
+    let r = R::key();
+    std::fs::write(r.file("a.txt"), "alpha\n").unwrap();
+    std::fs::write(r.file("b.txt"), "beta\n").unwrap();
+    let local = r.f.data.join("local.txt");
+    std::fs::create_dir_all(&r.f.data).unwrap();
+    std::fs::write(&local, "local\n").unwrap();
+    let args = [
+        r.remote_arg("a.txt"),
+        OpenTarget::Local(local.clone()),
+        r.remote_arg("b.txt"),
+    ];
+    assert_eq!(r.startup(&args), LoadState::Loading);
+    let ids = r.ids();
+    assert_eq!(ids.len(), 3);
+    let (a, l, b) = (ids[0], ids[1], ids[2]);
+    assert_eq!(r.path(a), Some(DocPath::Remote(r.rloc("a.txt"))));
+    assert_eq!(r.path(l), Some(DocPath::Local(local.clone())));
+    assert_eq!(r.path(b), Some(DocPath::Remote(r.rloc("b.txt"))));
+    assert_eq!(r.f.app.borrow().cur, 2);
+    r.settle();
+    assert_eq!(r.text(b), "beta\n");
+    assert_eq!(r.state(a), LoadState::Unloaded);
+    assert_eq!(
+        r.session_paths(),
+        (
+            vec![
+                r.rloc("a.txt").to_string(),
+                local.display().to_string(),
+                r.rloc("b.txt").to_string()
+            ],
+            2
+        )
+    );
+    r.select(a);
+    r.settle();
+    assert_eq!(r.text(a), "alpha\n");
+}
+
+#[test]
+fn startup_with_local_last_arg_does_not_load_remote() {
+    let r = R::key();
+    let local = r.f.data.join("local.txt");
+    std::fs::create_dir_all(&r.f.data).unwrap();
+    std::fs::write(&local, "local\n").unwrap();
+    r.startup(&[r.remote_arg("a.txt"), OpenTarget::Local(local)]);
+    assert!(!r.busy());
+    assert_eq!(r.state(r.ids()[0]), LoadState::Unloaded);
+    assert_eq!(r.f.app.borrow().cur, 1);
+}
+
+#[test]
+fn remote_arg_waits_while_restored_tab_is_loading() {
+    let r = R::key();
+    std::fs::write(r.file("a.txt"), "alpha\n").unwrap();
+    std::fs::write(r.file("b.txt"), "beta\n").unwrap();
+    r.write_session(&[entry(&r, "a.txt", 0)], 0);
+    assert_eq!(r.startup(&[]), LoadState::Loading);
+    // 読み込んでいる間に、別の起動から届く
+    let state = r.run(|app| {
+        app.handle_request(Request::Open(vec![r.remote_arg("b.txt")]));
+        app.ed().load_state().clone()
+    });
+    assert_eq!(state, LoadState::Waiting);
+    let ids = r.ids();
+    let (a, b) = (ids[0], ids[1]);
+    assert_eq!(r.state(a), LoadState::Loading);
+    assert_ne!(r.echo(), BUSY_MSG);
+    assert!(r.errors().is_empty());
+    r.settle();
+    assert_eq!(r.text(a), "alpha\n");
+    assert_eq!(r.state(b), LoadState::Waiting);
+    // 200ms 後のやり直し (タイマーの代わりに直に呼ぶ)
+    r.run(|app| app.load_again(b, false));
+    r.settle();
+    assert_eq!(r.text(b), "beta\n");
+}
+
+#[test]
+fn remote_arg_of_open_location_selects_the_tab() {
+    let r = R::key();
+    r.alias_config();
+    std::fs::write(r.file("a.txt"), "alpha\n").unwrap();
+    let test = OpenTarget::Remote(r.named(None, "test", None, "a.txt"));
+    r.startup(std::slice::from_ref(&test));
+    r.settle();
+    let a = r.ids()[0];
+    assert_eq!(r.text(a), "alpha\n");
+    // 同じ字面、別名、config を使わない字面の、どれでも同じタブ
+    for target in [
+        test,
+        OpenTarget::Remote(r.named(None, "alias", None, "a.txt")),
+        r.remote_arg("a.txt"),
+    ] {
+        r.run(|app| app.new_tab());
+        let other = *r.ids().last().unwrap();
+        r.run(|app| app.open_targets(std::slice::from_ref(&target)));
+        assert_eq!(r.ids(), vec![a, other], "{target:?}");
+        assert_eq!(r.f.app.borrow().cur, 0, "{target:?}");
+        assert!(!r.busy());
+        let i = r.idx(other);
+        r.run(|app| app.close_tab(i));
+    }
+}
+
+#[test]
+fn startup_reports_invalid_args_and_opens_the_rest() {
+    let r = R::key();
+    std::fs::write(r.file("a.txt"), "alpha\n").unwrap();
+    let local = r.f.data.join("local.txt");
+    std::fs::create_dir_all(&r.f.data).unwrap();
+    std::fs::write(&local, "local\n").unwrap();
+    let bad = OpenTarget::from_arg(std::path::Path::new("/ssh:h"));
+    let OpenTarget::Invalid { reason, .. } = bad.clone() else {
+        panic!("誤った表記のはず: {bad:?}");
+    };
+    let msg = format!("場所が不正です: /ssh:h: {reason}");
+    r.startup(&[
+        bad.clone(),
+        r.remote_arg("a.txt"),
+        OpenTarget::Local(local.clone()),
+        bad,
+    ]);
+    assert_eq!(r.errors(), vec![msg.clone(), msg]);
+    let ids = r.ids();
+    assert_eq!(ids.len(), 2);
+    assert_eq!(r.path(ids[0]), Some(DocPath::Remote(r.rloc("a.txt"))));
+    assert_eq!(r.path(ids[1]), Some(DocPath::Local(local)));
+    r.select(ids[0]);
+    r.settle();
+    assert_eq!(r.text(ids[0]), "alpha\n");
+}
+
+#[test]
+fn startup_missing_remote_file_fails_in_tab_and_retries() {
+    let r = R::key();
+    r.startup(&[r.remote_arg("new.txt")]);
+    r.settle();
+    let t = r.ids()[0];
+    assert!(matches!(r.state(t), LoadState::Failed(_)));
+    assert!(r.retry_visible());
+    assert!(r.errors().is_empty());
+    std::fs::write(r.file("new.txt"), "created\n").unwrap();
+    r.run(|a| a.retry_load());
+    r.settle();
+    assert_eq!(r.text(t), "created\n");
+}
+
+#[test]
+fn remote_arg_of_failed_tab_retries_it() {
+    let r = R::key();
+    r.startup(&[r.remote_arg("new.txt")]);
+    r.settle();
+    let t = r.ids()[0];
+    assert!(matches!(r.state(t), LoadState::Failed(_)));
+    std::fs::write(r.file("new.txt"), "created\n").unwrap();
+    r.run(|a| a.open_targets(&[r.remote_arg("new.txt")]));
+    assert_eq!(r.ids(), vec![t]);
+    r.settle();
+    assert_eq!(r.text(t), "created\n");
+}
+
+#[test]
+fn startup_remote_load_cancelled_then_retries() {
+    let r = R::key();
+    std::fs::write(r.file("a.txt"), "x\n").unwrap();
+    r.set_delay(Duration::from_millis(1500));
+    assert_eq!(r.startup(&[r.remote_arg("a.txt")]), LoadState::Loading);
+    let t = r.ids()[0];
+    assert!(r.run(|a| a.remote_cancel()));
+    assert_eq!(r.state(t), LoadState::Failed("取り消しました".into()));
+    assert!(r.retry_visible());
+    r.set_delay(Duration::ZERO);
+    r.run(|a| a.retry_load());
+    r.settle();
+    assert_eq!(r.text(t), "x\n");
+}
+
+#[test]
+fn open_request_opens_remote_file() {
+    let r = R::key();
+    std::fs::write(r.file("a.txt"), "alpha\n").unwrap();
+    r.startup(&[]);
+    let state = r.run(|a| {
+        a.handle_request(Request::Open(vec![r.remote_arg("a.txt")]));
+        a.ed().load_state().clone()
+    });
+    assert_eq!(state, LoadState::Loading);
+    r.settle();
+    let ids = r.ids();
+    assert_eq!(ids.len(), 1);
+    assert_eq!(r.text(ids[0]), "alpha\n");
+}
+
+#[test]
+fn remote_arg_loads_only_the_shown_tab_even_if_others_exist() {
+    let r = R::key();
+    std::fs::write(r.file("c.txt"), "gamma\n").unwrap();
+    std::fs::write(r.file("d.txt"), "delta\n").unwrap();
+    r.startup(&[r.remote_arg("a.txt")]);
+    r.settle();
+    let a = r.ids()[0];
+    assert!(matches!(r.state(a), LoadState::Failed(_)));
+    // 失敗したタブと新しいタブを渡しても、読み込むのは最後のタブだけ
+    std::fs::write(r.file("a.txt"), "alpha\n").unwrap();
+    r.run(|app| app.open_targets(&[r.remote_arg("a.txt"), r.remote_arg("c.txt")]));
+    let c = r.ids()[1];
+    assert_eq!(r.state(c), LoadState::Loading);
+    r.settle();
+    assert_eq!(r.text(c), "gamma\n");
+    assert_eq!(r.state(a), LoadState::Unloaded);
+    // 失敗していたタブも、表示すれば読み込む
+    r.select(a);
+    r.settle();
+    assert_eq!(r.text(a), "alpha\n");
+}
+
+#[test]
+fn remote_arg_waits_while_a_dialog_or_quit_is_in_progress() {
+    let r = R::key();
+    std::fs::write(r.file("a.txt"), "alpha\n").unwrap();
+    std::fs::write(r.file("b.txt"), "beta\n").unwrap();
+    // 終了の確認の途中
+    r.run(|app| {
+        app.quitting = true;
+        app.handle_request(Request::Open(vec![r.remote_arg("a.txt")]));
+    });
+    let a = r.ids()[0];
+    assert_eq!(r.state(a), LoadState::Waiting);
+    assert!(!r.busy());
+    r.run(|app| app.load_again(a, false));
+    assert_eq!(r.state(a), LoadState::Waiting); // まだ終わっていない
+    r.run(|app| {
+        app.quitting = false;
+        app.load_again(a, false);
+    });
+    r.settle();
+    assert_eq!(r.text(a), "alpha\n");
+    // 確認のダイアログを出している間
+    r.f.ui.set_dlg_visible(true);
+    r.run(|app| app.handle_request(Request::Open(vec![r.remote_arg("b.txt")])));
+    let b = r.ids()[1];
+    assert_eq!(r.state(b), LoadState::Waiting);
+    assert!(!r.busy());
+    r.f.ui.set_dlg_visible(false);
+    r.run(|app| app.load_again(b, false));
+    r.settle();
+    assert_eq!(r.text(b), "beta\n");
+}
+
+/// `/ssh:` で始まるローカルのファイルは、保存して復元してもローカルのまま (接続しない)。
+#[cfg(unix)]
+#[test]
+fn local_file_named_like_a_remote_location_stays_local_in_session() {
+    let r = R::key();
+    let path = PathBuf::from("/ssh:no-such-host:/a.txt");
+    r.startup(&[]); // 復元の後でないとセッションを保存しない
+    r.run(|a| {
+        let doc = memo_core::textio::Document {
+            text: "x\n".into(),
+            ..Default::default()
+        };
+        a.install_opened(Editor::from_file(DocPath::Local(path.clone()), &doc, None));
+        a.save_session_now();
+    });
+    let (paths, _) = r.session_paths();
+    assert_eq!(paths, ["/./ssh:no-such-host:/a.txt"]);
+    // ルートの直下にはテストから作れないので、「見つからない」になる。リモートのタブにはならない
+    let msgs = r.restore(&[(paths[0].clone(), 0)], 0);
+    assert_eq!(
+        msgs,
+        ["見つからないため復元しませんでした: /ssh:no-such-host:/a.txt"]
+    );
+    assert!(!r.busy());
+    assert_eq!(r.remote_tabs(), 0);
+}
+
+/// 前回表示していたリモートのタブも、引数で別のタブが表示されるなら接続しない。
+#[test]
+fn startup_does_not_load_restored_tab_hidden_by_args() {
+    let r = R::key();
+    std::fs::write(r.file("a.txt"), "alpha\n").unwrap();
+    std::fs::write(r.file("b.txt"), "beta\n").unwrap();
+    let local = r.f.data.join("local.txt");
+    std::fs::create_dir_all(&r.f.data).unwrap();
+    std::fs::write(&local, "local\n").unwrap();
+    r.write_session(&[entry(&r, "a.txt", 0)], 0);
+    r.startup(&[r.remote_arg("b.txt"), OpenTarget::Local(local)]);
+    let ids = r.ids();
+    assert_eq!(ids.len(), 3);
+    assert_eq!(r.f.app.borrow().cur, 2);
+    assert!(!r.busy(), "表示していないタブのために接続した");
+    assert_eq!(r.state(ids[0]), LoadState::Unloaded);
+    assert_eq!(r.state(ids[1]), LoadState::Unloaded);
+    // 表示すれば読み込む
+    r.select(ids[0]);
+    r.settle();
+    assert_eq!(r.text(ids[0]), "alpha\n");
 }

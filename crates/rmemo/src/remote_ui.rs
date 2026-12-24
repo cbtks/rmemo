@@ -456,6 +456,22 @@ impl App {
         )
     }
 
+    /// `loc` を未読み込みのタブで開く (引数で指定した場所)。同じ場所のタブがあれば、そこへ移る。
+    /// 読み込みに失敗したタブは、未読み込みに戻す。読み込みは、呼び出し側が始める。
+    pub(crate) fn open_remote_tab(&mut self, loc: RemoteLocation) {
+        let real = self.canon(&loc);
+        if let Some(i) = self.find_remote_tab(&loc, Some(&real), None) {
+            if matches!(self.tabs[i].ed.load_state(), LoadState::Failed(_)) {
+                self.tabs[i].ed.reset_unloaded();
+                self.tabs[i].layout.clear();
+            }
+            self.select_tab(i);
+            return;
+        }
+        self.install_opened(Editor::unloaded_remote(loc));
+        self.save_session_now();
+    }
+
     fn read_remote(&mut self, loc: RemoteLocation, real: RemoteLocation, done: OpenDone) {
         let l2 = loc.clone();
         let job = Job::new(move |c: JobCtx| async move {
@@ -508,7 +524,8 @@ impl App {
 
     /// 未読み込みのタブ `id` が表示されていれば、接続して読み込む (元の `ensure_loaded`)。
     /// 読み込みに失敗したタブは、`force` (再試行) のときだけ読み直す。別の操作が動いていれば、
-    /// 200ms 後にやり直す。
+    /// 200ms 後にやり直す。ダイアログを出している間と終了の確認の間も、その続きのリモートの操作
+    /// (保存など) を妨げないように待つ (別の起動から、いつでも場所が届く)。
     pub fn ensure_loaded(&mut self, id: u64, force: bool) {
         let Some(idx) = self.index_of(id) else { return };
         if idx != self.cur {
@@ -523,7 +540,7 @@ impl App {
             LoadState::Failed(_) if !force => return,
             _ => {}
         }
-        if self.remote.busy() {
+        if self.remote.busy() || self.quitting || self.modal_open() {
             if *ed.load_state() != LoadState::Waiting {
                 self.tabs[idx].ed.begin_waiting();
                 self.tabs[idx].layout.clear();

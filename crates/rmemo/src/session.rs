@@ -22,7 +22,7 @@ use std::time::Duration;
 
 use chrono::{Datelike, Timelike};
 use memo_core::editor::{AutosavePlan, Editor};
-use memo_core::location::DocPath;
+use memo_core::location::{DocPath, local_from_text};
 use memo_core::osdep;
 use memo_core::storage::{LocalTime, Session, TabEntry};
 use memo_core::textio::{self, Newline, ReadError, TextEncoding, UTF8_ONLY};
@@ -243,14 +243,14 @@ impl App {
     }
 
     /// session.json と `memo-*.txt` からタブを復元する。表示したメッセージを返す。
+    ///
+    /// 表示中のタブが未読み込みのリモートでも、読み込みは始めない。引数で別のタブが表示されることが
+    /// あるので、起動の処理 (`startup`) が、表示するタブを決めてから始める (#28)。
     pub fn restore_session(&mut self) -> Vec<String> {
         self.session_ready = false;
         let msgs = self.restore_inner();
         self.session_ready = true;
         self.save_session_now();
-        // 起動時に表示される未読み込みのリモートのタブは、ここで読み込みを始める (元の版の
-        // `window.py` の `restore_session` と同じ。接続するのは表示するタブだけ)
-        self.ensure_current_loaded();
         msgs
     }
 
@@ -317,7 +317,7 @@ impl App {
                 self.tabs.push(t);
                 continue;
             }
-            let p = PathBuf::from(&e.path);
+            let p = local_from_text(&e.path);
             let rp = resolve(&p);
             if seen.contains(&rp) {
                 continue;
@@ -336,7 +336,10 @@ impl App {
                 }
             } else {
                 if !p.is_file() {
-                    msgs.push(format!("見つからないため復元しませんでした: {}", e.path));
+                    msgs.push(format!(
+                        "見つからないため復元しませんでした: {}",
+                        p.display()
+                    ));
                     continue;
                 }
                 // 読む前にディスクの状態を取る
@@ -348,7 +351,10 @@ impl App {
                         continue;
                     }
                     Err(ReadError::Io(_)) => {
-                        msgs.push(format!("見つからないため復元しませんでした: {}", e.path));
+                        msgs.push(format!(
+                            "見つからないため復元しませんでした: {}",
+                            p.display()
+                        ));
                         continue;
                     }
                 }
