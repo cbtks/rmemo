@@ -26,7 +26,7 @@ use interprocess::local_socket::{GenericFilePath, ListenerOptions, Stream, ToFsN
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use crate::location::{OpenTarget, PREFIX};
+use crate::location::{OpenTarget, PREFIX, local_to_text};
 use crate::osdep::{self, Env, Os};
 use crate::preview::abspath;
 
@@ -290,15 +290,8 @@ pub fn build_message(files: &[OpenTarget], cwd: Option<&Path>) -> Value {
     let files: Vec<String> = files
         .iter()
         .map(|f| match f {
-            OpenTarget::Local(p) => {
-                let s = abspath(p).to_string_lossy().into_owned();
-                // リモートと取り違えないようにする。受け取る側の normpath が元に戻す
-                if s.starts_with(PREFIX) {
-                    format!("/.{s}")
-                } else {
-                    s
-                }
-            }
+            // `/./ssh:...` にしたものは、受け取る側の normpath が元に戻す
+            OpenTarget::Local(p) => local_to_text(&abspath(p)),
             OpenTarget::Remote(r) => r.to_string(),
             OpenTarget::Invalid { text, .. } => text.clone(),
         })

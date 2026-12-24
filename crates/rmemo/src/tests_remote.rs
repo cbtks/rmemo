@@ -2773,3 +2773,30 @@ fn remote_arg_waits_while_a_dialog_or_quit_is_in_progress() {
     r.settle();
     assert_eq!(r.text(b), "beta\n");
 }
+
+/// `/ssh:` で始まるローカルのファイルは、保存して復元してもローカルのまま (接続しない)。
+#[cfg(unix)]
+#[test]
+fn local_file_named_like_a_remote_location_stays_local_in_session() {
+    let r = R::key();
+    let path = PathBuf::from("/ssh:no-such-host:/a.txt");
+    r.startup(&[]); // 復元の後でないとセッションを保存しない
+    r.run(|a| {
+        let doc = memo_core::textio::Document {
+            text: "x\n".into(),
+            ..Default::default()
+        };
+        a.install_opened(Editor::from_file(DocPath::Local(path.clone()), &doc, None));
+        a.save_session_now();
+    });
+    let (paths, _) = r.session_paths();
+    assert_eq!(paths, ["/./ssh:no-such-host:/a.txt"]);
+    // ルートの直下にはテストから作れないので、「見つからない」になる。リモートのタブにはならない
+    let msgs = r.restore(&[(paths[0].clone(), 0)], 0);
+    assert_eq!(
+        msgs,
+        ["見つからないため復元しませんでした: /ssh:no-such-host:/a.txt"]
+    );
+    assert!(!r.busy());
+    assert_eq!(r.remote_tabs(), 0);
+}

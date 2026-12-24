@@ -341,11 +341,30 @@ impl DocPath {
     }
 }
 
+/// ローカルのパスの文字列。`/ssh:` で始まるパスは、リモートの表記と取り違えないように
+/// `/./ssh:...` にする (同じファイルを指す)。session.json と二重起動の受け渡しで使う。
+pub fn local_to_text(path: &Path) -> String {
+    let s = path.to_string_lossy();
+    if s.starts_with(PREFIX) {
+        format!("/.{s}")
+    } else {
+        s.into_owned()
+    }
+}
+
+/// `local_to_text` の逆。`/./ssh:...` を `/ssh:...` に戻す。ほかは変えない。
+pub fn local_from_text(text: &str) -> PathBuf {
+    match text.strip_prefix("/.") {
+        Some(rest) if rest.starts_with(PREFIX) => PathBuf::from(rest),
+        _ => PathBuf::from(text),
+    }
+}
+
 /// session.json に書く文字列 (`parse` の逆)。
 impl fmt::Display for DocPath {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            DocPath::Local(p) => write!(f, "{}", p.display()),
+            DocPath::Local(p) => f.write_str(&local_to_text(p)),
             DocPath::Remote(r) => r.fmt(f),
         }
     }
@@ -682,6 +701,26 @@ mod tests {
                 reason: "ホストの後に ':' とパスが必要です (/ssh:host:/path)".into(),
             }
         );
+    }
+
+    #[test]
+    fn local_text_is_not_confused_with_remote() {
+        let local = DocPath::Local(PathBuf::from("/ssh:h:/a"));
+        assert_eq!(local.to_string(), "/./ssh:h:/a");
+        assert_eq!(local.display_full(), "/ssh:h:/a"); // 画面にはそのまま出す
+        assert_ne!(local.to_string(), p("/ssh:h:/a").to_string());
+        assert_eq!(local_from_text("/./ssh:h:/a").to_str(), Some("/ssh:h:/a"));
+        for s in ["/home/u/a.txt", "/./a", "/ssh/a", "ssh:h:/a", "C:\\a.txt"] {
+            assert_eq!(local_to_text(Path::new(s)), s);
+            assert_eq!(local_from_text(s).to_str(), Some(s));
+        }
+        #[cfg(unix)]
+        {
+            let DocPath::Local(back) = p(&local.to_string()) else {
+                panic!("リモートになった");
+            };
+            assert_eq!(back.to_str(), Some("/ssh:h:/a"));
+        }
     }
 
     #[cfg(unix)]
