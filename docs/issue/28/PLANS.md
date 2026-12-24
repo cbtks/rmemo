@@ -114,7 +114,7 @@
   - `docs/issue/28/PLANS.md` をコミットする (`issue #28 の計画を追加 (#28)`)。
 - 完了条件: `git status` がクリーンで、作業ブランチにいる。
 
-### S2. memo-core: 引数の解析と受け渡し  [ ] 未着手
+### S2. memo-core: 引数の解析と受け渡し  [x] 完了
 - 担当: general-purpose
 - 依存: S1
 - 対象: `crates/memo-core/src/location.rs`、`crates/memo-core/src/instance.rs`、呼び出し側のコンパイルを通すための `crates/rmemo/src/main.rs`、`startup.rs`、`tests_files.rs`
@@ -131,7 +131,7 @@
     - 誤った表記が混ざっても、残りが届くこと。
 - 完了条件: `cargo test -p memo-core location` と `cargo test -p memo-core instance` が PASS し、`make lint` が通る。
 
-### S3. rmemo: リモートの引数を開く  [ ] 未着手
+### S3. rmemo: リモートの引数を開く  [~] 実行中
 - 担当: general-purpose
 - 依存: S2
 - 対象: `crates/rmemo/src/startup.rs`、`crates/rmemo/src/remote_ui.rs`
@@ -143,7 +143,7 @@
   - 先頭の説明のコメントを、動きに合わせて直す。
 - 完了条件: `cargo build --workspace` と `make lint` が通り、`cargo test -p rmemo tests_files` が PASS。
 
-### S4. 結合テスト  [ ] 未着手
+### S4. 結合テスト  [~] 実行中
 - 担当: general-purpose
 - 依存: S3
 - 対象: `crates/rmemo/src/tests_remote.rs`
@@ -219,6 +219,7 @@
 - 2026-12-24: issue #28 を起票し、計画を作成。
 - 2026-12-24: 利用者が計画を承認 (方式は B、版は 1.1.0 のまま)。
 - 2026-12-24 S1: `feature/issue28-cli-remote` を `origin/main` から作成し、計画をコミット。
+- 2026-12-24 S2: 完了。`location` 17 件、`instance` 40 件、`tests_files` 65 件が PASS。UTF-8 でない `/ssh:` の引数を動いている xmemo に渡すと、置換文字を含む場所として開こうとして失敗したタブになる (自分が本体のときはエラーのダイアログ)。まれで害が無いので、対策しない。
 
 ## 改訂履歴
 

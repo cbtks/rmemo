@@ -26,6 +26,7 @@ use interprocess::local_socket::{GenericFilePath, ListenerOptions, Stream, ToFsN
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+use crate::location::{OpenTarget, PREFIX};
 use crate::osdep::{self, Env, Os};
 use crate::preview::abspath;
 
@@ -274,20 +275,33 @@ pub fn load_key(config: &Config) -> io::Result<Vec<u8>> {
 /// 受け取った要求 (検査済み)。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Request {
-    /// ファイルを開く (絶対パス)。
-    Open(Vec<PathBuf>),
+    /// ファイルを開く (ローカルは絶対パス)。
+    Open(Vec<OpenTarget>),
     /// ウィンドウを前面に出すだけ。
     Activate,
 }
 
-/// 送るメッセージを作る。ファイルが無ければ activate、あれば相対パスを絶対にした open。
-pub fn build_message(files: &[PathBuf], cwd: Option<&Path>) -> Value {
+/// 送るメッセージを作る。ファイルが無ければ activate、あれば open。
+/// ローカルは絶対パス、リモートと誤った表記は `/ssh:` で始まる文字列にする。
+pub fn build_message(files: &[OpenTarget], cwd: Option<&Path>) -> Value {
     if files.is_empty() {
         return json!({"cmd": "activate"});
     }
     let files: Vec<String> = files
         .iter()
-        .map(|f| abspath(f).to_string_lossy().into_owned())
+        .map(|f| match f {
+            OpenTarget::Local(p) => {
+                let s = abspath(p).to_string_lossy().into_owned();
+                // リモートと取り違えないようにする。受け取る側の normpath が元に戻す
+                if s.starts_with(PREFIX) {
+                    format!("/.{s}")
+                } else {
+                    s
+                }
+            }
+            OpenTarget::Remote(r) => r.to_string(),
+            OpenTarget::Invalid { text, .. } => text.clone(),
+        })
         .collect();
     let cwd = cwd
         .map(Path::to_path_buf)
@@ -297,6 +311,7 @@ pub fn build_message(files: &[PathBuf], cwd: Option<&Path>) -> Value {
 }
 
 /// 検査して `Request` にする。不正なら None (呼び出し側は無視する)。相対パスは `cwd` で絶対にする。
+/// `/ssh:` で始まる要素はリモートの場所とみなす。表記の誤りは `OpenTarget::Invalid` にする。
 pub fn validate_message(obj: &Value) -> Option<Request> {
     let obj = obj.as_object()?;
     match obj.get("cmd")?.as_str()? {
@@ -328,6 +343,10 @@ pub fn validate_message(obj: &Value) -> Option<Request> {
             return None;
         }
         let p = Path::new(f);
+        if f.starts_with(PREFIX) {
+            out.push(OpenTarget::from_arg(p));
+            continue;
+        }
         let full = if p.is_absolute() {
             p.to_path_buf()
         } else {
@@ -337,7 +356,7 @@ pub fn validate_message(obj: &Value) -> Option<Request> {
             }
             cwd.join(p)
         };
-        out.push(crate::preview::normpath(&full));
+        out.push(OpenTarget::Local(crate::preview::normpath(&full)));
     }
     Some(Request::Open(out))
 }
@@ -1002,7 +1021,7 @@ mod tests {
     #[test]
     fn build_message_cases() {
         let cwd = abs("/c");
-        let m = build_message(&[PathBuf::from("a.txt"), abs("/tmp/b.txt")], Some(&cwd));
+        let m = build_message(&[local("a.txt"), local(abs("/tmp/b.txt"))], Some(&cwd));
         assert_eq!(m["cmd"], "open");
         let files = m["files"].as_array().unwrap();
         assert!(
@@ -1012,6 +1031,63 @@ mod tests {
         );
         assert_eq!(m["cwd"], cwd.to_str().unwrap());
         assert_eq!(build_message(&[], None), json!({"cmd": "activate"}));
+    }
+
+    fn local(p: impl Into<PathBuf>) -> OpenTarget {
+        OpenTarget::Local(p.into())
+    }
+
+    fn arg(s: &str) -> OpenTarget {
+        OpenTarget::from_arg(Path::new(s))
+    }
+
+    /// build_message の結果を JSON の文字列にしてから検査する。
+    fn through_json(targets: &[OpenTarget]) -> Option<Request> {
+        let text = build_message(targets, Some(&abs("/c"))).to_string();
+        validate_message(&serde_json::from_str(&text).unwrap())
+    }
+
+    #[test]
+    fn open_targets_roundtrip() {
+        let targets = vec![
+            arg("/ssh:u@h#22:/a b"),
+            local(abs("/tmp/x.txt")),
+            arg("/ssh:h"),
+            arg("/ssh:[::1]:/tmp/a"),
+        ];
+        assert!(matches!(targets[0], OpenTarget::Remote(_)));
+        assert!(matches!(targets[2], OpenTarget::Invalid { .. }));
+        assert!(matches!(targets[3], OpenTarget::Remote(_)));
+        assert_eq!(through_json(&targets), Some(Request::Open(targets)));
+    }
+
+    #[test]
+    fn invalid_location_does_not_drop_others() {
+        let x = abs("/tmp/x.txt");
+        let got =
+            validate_message(&json!({"cmd": "open", "files": ["/ssh:", path_s(&x), "/ssh:h:/a"]}));
+        assert_eq!(
+            got,
+            Some(Request::Open(vec![
+                arg("/ssh:"),
+                local(x),
+                arg("/ssh:h:/a")
+            ]))
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn local_path_starting_with_prefix_stays_local() {
+        let targets = vec![local("/ssh:h:/a")];
+        let m = build_message(&targets, Some(Path::new("/")));
+        assert_eq!(m["files"], json!(["/./ssh:h:/a"]));
+        assert_eq!(through_json(&targets), Some(Request::Open(targets)));
+        // 作業ディレクトリが / のときの相対パスもローカル
+        assert_eq!(
+            validate_message(&json!({"cmd": "open", "files": ["ssh:h:/a"], "cwd": "/"})),
+            Some(Request::Open(vec![local("/ssh:h:/a")]))
+        );
     }
 
     fn path_s(p: &Path) -> String {
@@ -1051,7 +1127,7 @@ mod tests {
         let x = abs("/tmp/x.txt");
         assert_eq!(
             validate_message(&json!({"cmd": "open", "files": [path_s(&x)]})),
-            Some(Request::Open(vec![x.clone()]))
+            Some(Request::Open(vec![local(x.clone())]))
         );
         assert_eq!(
             validate_message(&json!({"cmd": "activate", "junk": 1})),
@@ -1063,7 +1139,10 @@ mod tests {
         );
         assert_eq!(
             got,
-            Some(Request::Open(vec![cwd.join("r.txt"), abs("/q.txt")]))
+            Some(Request::Open(vec![
+                local(cwd.join("r.txt")),
+                local(abs("/q.txt"))
+            ]))
         );
         // 上限ちょうどは通る
         let at_limit: Vec<String> = vec![path_s(&x); MAX_FILES];
@@ -1178,7 +1257,7 @@ mod tests {
         let x = abs("/tmp/x.txt");
         assert!(send(&c, &json!({"cmd": "open", "files": [path_s(&x)]})));
         assert!(send(&c, &json!({"cmd": "activate"})));
-        assert_eq!(recv(&server), Some(Request::Open(vec![x.clone()])));
+        assert_eq!(recv(&server), Some(Request::Open(vec![local(x.clone())])));
         assert_eq!(recv(&server), Some(Request::Activate));
         // 2 つ目の negotiate は渡して終わる
         let m = json!({"cmd": "open", "files": [path_s(&x)]});
@@ -1186,7 +1265,7 @@ mod tests {
             negotiate(&c, &m, NEGOTIATE_ATTEMPTS),
             Negotiation::Sent
         ));
-        assert_eq!(recv(&server), Some(Request::Open(vec![x])));
+        assert_eq!(recv(&server), Some(Request::Open(vec![local(x)])));
         server.close();
         assert!(!send(&c, &json!({"cmd": "activate"})));
         assert_eq!(server.try_recv(), None); // 閉じた後は何も受けない
@@ -1202,13 +1281,19 @@ mod tests {
         assert!(send(&c, &m));
         assert_eq!(
             recv(&server),
-            Some(Request::Open(vec![cwd.join("a.txt"), cwd.join("b.txt")]))
+            Some(Request::Open(vec![
+                local(cwd.join("a.txt")),
+                local(cwd.join("b.txt"))
+            ]))
         );
         // build_message で作った相対パスも絶対になって届く
-        let m = build_message(&[PathBuf::from("rel.txt")], Some(&cwd));
+        let m = build_message(&[local("rel.txt")], Some(&cwd));
         assert!(send(&c, &m));
         let got = recv(&server).unwrap();
-        assert!(matches!(&got, Request::Open(v) if v.len() == 1 && v[0].is_absolute()));
+        assert!(matches!(
+            &got,
+            Request::Open(v) if matches!(v.as_slice(), [OpenTarget::Local(p)] if p.is_absolute())
+        ));
     }
 
     #[test]
@@ -1337,7 +1422,10 @@ mod tests {
                 unreachable!()
             };
             // 渡した側のファイルが、サーバ側に届いている
-            assert_eq!(recv(&s), Some(Request::Open(vec![abs("/tmp/x.txt")])));
+            assert_eq!(
+                recv(&s),
+                Some(Request::Open(vec![local(abs("/tmp/x.txt"))]))
+            );
         }
     }
 
@@ -1360,7 +1448,17 @@ mod tests {
                 while !base.join("stop").exists() && Instant::now() < end {
                     for r in server.drain() {
                         let v = match r {
-                            Request::Open(files) => json!({"cmd": "open", "files": files}),
+                            Request::Open(files) => {
+                                let files: Vec<String> = files
+                                    .iter()
+                                    .map(|f| match f {
+                                        OpenTarget::Local(p) => p.display().to_string(),
+                                        OpenTarget::Remote(r) => r.to_string(),
+                                        OpenTarget::Invalid { text, .. } => text.clone(),
+                                    })
+                                    .collect();
+                                json!({"cmd": "open", "files": files})
+                            }
                             Request::Activate => json!({"cmd": "activate"}),
                         };
                         lines.push_str(&format!("{v}\n"));
@@ -1370,11 +1468,11 @@ mod tests {
                 }
             }
             "client" => {
-                let files: Vec<PathBuf> = std::env::var("RMEMO_TEST_FILES")
+                let files: Vec<OpenTarget> = std::env::var("RMEMO_TEST_FILES")
                     .unwrap()
                     .split('|')
                     .filter(|s| !s.is_empty())
-                    .map(PathBuf::from)
+                    .map(arg)
                     .collect();
                 let m = build_message(&files, Some(&base));
                 std::process::exit(if send(&c, &m) { 0 } else { 1 });

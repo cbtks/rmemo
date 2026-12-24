@@ -40,12 +40,13 @@ mod tests_remote;
 #[cfg(test)]
 mod tests_search;
 
-use std::path::PathBuf;
+use std::path::Path;
 
 use app::{App, Services, Settings};
 use clipboard::Clipboard;
 use dialogs::SlintDialogs;
 use memo_core::instance::{self, Negotiation};
+use memo_core::location::OpenTarget;
 use memo_core::osdep::{Env, Os};
 use memo_core::storage::Storage;
 
@@ -61,7 +62,10 @@ fn main() -> Result<(), slint::PlatformError> {
 }
 
 fn run() -> Result<(), slint::PlatformError> {
-    let files: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
+    let files: Vec<OpenTarget> = std::env::args_os()
+        .skip(1)
+        .map(|a| OpenTarget::from_arg(Path::new(&a)))
+        .collect();
 
     // 動いている rmemo があれば、ファイル (無ければ「前面に出す」) を渡して終わる。
     // RMEMO_SINGLE_INSTANCE=0 で単一インスタンスにしない。

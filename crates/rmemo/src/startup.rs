@@ -5,11 +5,10 @@
 //! (空の無名タブがあれば置き換える) → ウィンドウを出す。自分が本体なら、100ms ごとに
 //! 他の起動から届いた要求を取り、ファイルを開いてウィンドウを前面に出す。
 
-use std::path::PathBuf;
 use std::time::Duration;
 
 use memo_core::instance::{Request, Server};
-use memo_core::preview::abspath;
+use memo_core::location::OpenTarget;
 
 use crate::app::App;
 
@@ -17,18 +16,28 @@ use crate::app::App;
 pub const POLL_MS: u64 = 100;
 
 impl App {
-    /// 復元してから、コマンドラインのファイル (相対パスは作業ディレクトリから) を開く。
-    pub fn startup(&mut self, files: &[PathBuf]) {
+    /// 復元してから、コマンドラインのファイルを開く。
+    pub fn startup(&mut self, files: &[OpenTarget]) {
         self.restore_session();
         self.open_files(files);
     }
 
-    /// ファイルを順に開く。相対パスは絶対にする。
-    pub fn open_files(&mut self, files: &[PathBuf]) {
+    /// ファイルを順に開く。
+    pub fn open_files(&mut self, files: &[OpenTarget]) {
         for f in files {
-            self.open_path(&abspath(f));
+            self.open_target(f);
         }
         self.refresh(true);
+    }
+
+    fn open_target(&mut self, target: &OpenTarget) {
+        match target {
+            OpenTarget::Local(path) => {
+                self.open_path(path);
+            }
+            // TODO(#28 S3): リモートを開き、誤った表記はエラーを出す
+            OpenTarget::Remote(_) | OpenTarget::Invalid { .. } => {}
+        }
     }
 
     /// 二重起動の防止の待ち受けを持ち、timer で要求を取り始める。
@@ -59,10 +68,7 @@ impl App {
     /// 1 つの要求を処理する。どちらもウィンドウを前面に出す。
     pub fn handle_request(&mut self, req: Request) {
         if let Request::Open(files) = req {
-            for f in files {
-                self.open_path(&f);
-            }
-            self.refresh(true);
+            self.open_files(&files);
         }
         self.raise_window();
     }

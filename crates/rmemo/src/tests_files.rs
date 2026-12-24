@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, SystemTime};
 
+use memo_core::location::OpenTarget;
 use memo_core::osdep::{self, Os};
 use memo_core::placement::{Display, WindowPosition};
 use memo_core::storage::{HtmlMode, Session, Storage, TabEntry};
@@ -913,12 +914,13 @@ fn app_restores_then_opens_cli_file() {
     let c = p(d.path(), "c.txt");
     fs::write(&c, "cli").unwrap();
     let f = setup_in(&data);
-    f.run(|a| a.startup(std::slice::from_ref(&c)));
+    let args = [OpenTarget::from_arg(&c)];
+    f.run(|a| a.startup(&args));
     assert_eq!(f.texts(), ["orphan", "cli"]);
     assert_eq!(f.cur_path().as_deref(), Some(c.as_path()));
     // 復元できるものが無ければ、空の無名タブをコマンドラインのファイルで置き換える
     let f2 = setup_in(&d.path().join("empty"));
-    f2.run(|a| a.startup(std::slice::from_ref(&c)));
+    f2.run(|a| a.startup(&args));
     assert_eq!(f2.texts(), ["cli"]);
 }
 
@@ -1703,7 +1705,7 @@ fn instance_request_opens_files_and_raises() {
     let server = Server::start(&config).unwrap();
     f.run(|a| a.start_instance_server(server));
     // 2 つ目の起動から届く
-    let msg = instance::build_message(std::slice::from_ref(&file), Some(d.path()));
+    let msg = instance::build_message(&[OpenTarget::from_arg(&file)], Some(d.path()));
     let cfg = config.clone();
     let sender = std::thread::spawn(move || instance::send(&cfg, &msg));
     let mut got = false;
