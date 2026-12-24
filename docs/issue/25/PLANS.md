@@ -83,7 +83,7 @@
 - 作業: `main` を最新にし、`feature/issue25-testkit-drop` を作る。`docs/issue/25/PLANS.md` をコミットする (`issue #25 の計画を追加 (#25)`)。
 - 完了条件: `git status` がクリーンで、作業ブランチにいる。
 
-### S2. testkit の修正とテスト  [ ] 未着手
+### S2. testkit の修正とテスト  [x] 完了
 - 担当: general-purpose
 - 依存: S1
 - 対象: `crates/memo-core/src/remote/testkit.rs`
@@ -95,7 +95,7 @@
   - テストを足す: `testkit_drop_connections_waits_until_closed`。接続して `drop_connections` を呼び、戻った直後 (間に `await` を挟まない) から始めた SFTP の操作が失敗すること。接続が無いときに呼んでも、すぐ戻ること。
 - 完了条件: `cargo test -p memo-core --features testkit remote::` が PASS し、`make lint` が通る。
 
-### S3. 全件と負荷での確認  [ ] 未着手
+### S3. 全件と負荷での確認  [~] 実行中
 - 担当: メイン
 - 依存: S2
 - 作業:
@@ -140,6 +140,7 @@
 - 2026-12-25: 負荷での再現、原因の確認、方式 A の試作を行い、計画を作成。
 - 2026-12-25: 利用者が計画を承認 (方式は A)。
 - 2026-12-25 S1: `feature/issue25-testkit-drop` を `origin/main` から作成し、計画をコミット。
+- 2026-12-25 S2: 完了。`testkit.rs` を直し、テストを 1 件足した。小さい変更なので、メインが行った。`remote::` の 118 件が PASS。
 
 ## 改訂履歴
 

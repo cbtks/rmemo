@@ -22,7 +22,7 @@ use base64::Engine as _;
 use russh::keys::ssh_key::LineEnding;
 use russh::keys::{Algorithm, EcdsaCurve, PrivateKey, PublicKey};
 use russh::server::{Auth, ChannelOpenHandle, Msg, Session, VerifiedPublicKey};
-use russh::{Channel, ChannelId, Disconnect};
+use russh::{Channel, ChannelId};
 pub use russh_sftp::protocol::FileAttributes;
 use russh_sftp::protocol::{
     Attrs, Data, File, Handle, Name, OpenFlags, Packet, SftpHandle, SftpString, Status, StatusCode,
@@ -114,7 +114,8 @@ struct Shared {
     knobs: KnobsHandle,
     /// Windows 用の仮想の mode の表 (キーはローカルのパス)。Unix では使わない。
     modes: Mutex<HashMap<PathBuf, u32>>,
-    kill: broadcast::Sender<()>,
+    /// 接続を切る合図。各接続は、閉じてから、受け取ったものを捨てる。
+    kill: broadcast::Sender<std::sync::mpsc::Sender<()>>,
 }
 
 /// 動いている試験用のサーバー。`Drop` で止める。
@@ -191,9 +192,21 @@ impl SftpServer {
         local_of(&self.shared, remote)
     }
 
-    /// 接続中のクライアントをすべて切る (待ち受けは続ける)。
+    /// 接続中のクライアントをすべて切り、閉じるまで待つ (待ち受けは続ける)。戻った後の操作が、
+    /// 前の接続で成功することはない。
+    ///
+    /// 切断のメッセージは送らず、ソケットを閉じる。russh のサーバーは、メッセージを送ると
+    /// クライアントが閉じるのを待つ。1 スレッドのテストでは、ここで待つ間クライアントも止まるので、
+    /// 互いに待ち続けてしまう。
     pub fn drop_connections(&self) {
-        let _ = self.shared.kill.send(());
+        let (done, closed) = std::sync::mpsc::channel();
+        let _ = self.shared.kill.send(done);
+        // すべての接続が done を捨てると Disconnected になる (接続が無ければすぐ)
+        assert_eq!(
+            closed.recv_timeout(Duration::from_secs(10)),
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected),
+            "接続が閉じない"
+        );
     }
 }
 
@@ -237,13 +250,17 @@ async fn serve(
                 let mut kill = shared.kill.subscribe();
                 let config = config.clone();
                 tokio::spawn(async move {
-                    // クライアントが鍵の確認で切った場合などは、ここで Err になるだけ
-                    let Ok(running) = russh::server::run_stream(config, stream, handler).await else { return };
-                    let handle = running.handle();
+                    let mut session = Box::pin(async move {
+                        // クライアントが鍵の確認で切った場合などは、ここで Err になるだけ
+                        if let Ok((_, run)) = russh::server::start_stream(config, stream, handler).await {
+                            let _ = run.await;
+                        }
+                    });
                     tokio::select! {
-                        _ = running => {}
-                        _ = kill.recv() => {
-                            let _ = handle.disconnect(Disconnect::ByApplication, String::new(), String::new()).await;
+                        _ = &mut session => {}
+                        done = kill.recv() => {
+                            drop(session); // ソケットを閉じる
+                            drop(done);
                         }
                     }
                 });
@@ -1126,7 +1143,7 @@ impl SftpEnv {
         self.write_key(name, Algorithm::Rsa { hash: None }, None)
     }
 
-    /// 接続中のクライアントをすべて切る。
+    /// 接続中のクライアントをすべて切り、閉じるまで待つ ([`SftpServer::drop_connections`])。
     pub fn drop_connections(&self) {
         self.server.drop_connections();
     }
@@ -1464,6 +1481,21 @@ mod tests {
         assert!(s.read("/home/user/a").await.is_err());
         // 待ち受けは続いている
         pw(&env).await;
+    }
+
+    #[tokio::test]
+    async fn testkit_drop_connections_waits_until_closed() {
+        let env = SftpEnv::new();
+        env.drop_connections(); // 接続が無ければ、すぐ戻る
+        for _ in 0..20 {
+            let h = pw(&env).await;
+            let s = sftp(&h).await;
+            s.write("/home/user/a", b"A").await.unwrap();
+            // クライアントが切断に気付く前でも、戻った後の操作は届かない
+            env.drop_connections();
+            assert!(s.read("/home/user/a").await.is_err());
+        }
+        pw(&env).await; // 待ち受けは続いている
     }
 
     #[test]
