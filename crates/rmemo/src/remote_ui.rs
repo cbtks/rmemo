@@ -456,6 +456,20 @@ impl App {
         )
     }
 
+    /// `loc` を未読み込みのタブで開く (引数で指定した場所)。同じ場所のタブがあれば、そこへ移って
+    /// 読み込む。新しいタブの読み込みは、呼び出し側が始める。
+    pub(crate) fn open_remote_tab(&mut self, loc: RemoteLocation) {
+        let real = self.canon(&loc);
+        if let Some(i) = self.find_remote_tab(&loc, Some(&real), None) {
+            self.select_tab(i);
+            let id = self.tabs[i].id;
+            self.ensure_loaded(id, true);
+            return;
+        }
+        self.install_opened(Editor::unloaded_remote(loc));
+        self.save_session_now();
+    }
+
     fn read_remote(&mut self, loc: RemoteLocation, real: RemoteLocation, done: OpenDone) {
         let l2 = loc.clone();
         let job = Job::new(move |c: JobCtx| async move {

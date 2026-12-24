@@ -4,6 +4,10 @@
 //! (ウィンドウを作らない、`main.rs`) → セッションの復元 → コマンドラインのファイルを開く
 //! (空の無名タブがあれば置き換える) → ウィンドウを出す。自分が本体なら、100ms ごとに
 //! 他の起動から届いた要求を取り、ファイルを開いてウィンドウを前面に出す。
+//!
+//! リモートの場所 (`/ssh:...`) は未読み込みのタブにして、最後に表示したタブだけを読み込む。ほかの
+//! タブは、表示したときに読み込む。既に開いている場所を指定したときは、そのタブへ移って読み込む。
+//! 表記の誤った場所はエラーを出して、残りを開く。
 
 use std::time::Duration;
 
@@ -19,14 +23,17 @@ impl App {
     /// 復元してから、コマンドラインのファイルを開く。
     pub fn startup(&mut self, files: &[OpenTarget]) {
         self.restore_session();
-        self.open_files(files);
+        self.open_targets(files);
     }
 
-    /// ファイルを順に開く。
-    pub fn open_files(&mut self, files: &[OpenTarget]) {
-        for f in files {
-            self.open_target(f);
+    /// ファイルと場所を順に開く。
+    pub fn open_targets(&mut self, targets: &[OpenTarget]) {
+        for t in targets {
+            self.open_target(t);
         }
+        // タブの切り替えで頼んだ読み込みは、`App` を借りている間 (起動時) は次の pump まで動かない
+        // ので、直接始める (`restore_session` と同じ)
+        self.ensure_current_loaded();
         self.refresh(true);
     }
 
@@ -35,8 +42,11 @@ impl App {
             OpenTarget::Local(path) => {
                 self.open_path(path);
             }
-            // TODO(#28 S3): リモートを開き、誤った表記はエラーを出す
-            OpenTarget::Remote(_) | OpenTarget::Invalid { .. } => {}
+            OpenTarget::Remote(loc) => self.open_remote_tab(loc.clone()),
+            OpenTarget::Invalid { text, reason } => {
+                self.dialogs
+                    .error(&format!("場所が不正です: {text}: {reason}"));
+            }
         }
     }
 
@@ -68,7 +78,7 @@ impl App {
     /// 1 つの要求を処理する。どちらもウィンドウを前面に出す。
     pub fn handle_request(&mut self, req: Request) {
         if let Request::Open(files) = req {
-            self.open_files(&files);
+            self.open_targets(&files);
         }
         self.raise_window();
     }

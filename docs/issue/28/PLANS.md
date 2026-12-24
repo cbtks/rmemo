@@ -131,7 +131,7 @@
     - 誤った表記が混ざっても、残りが届くこと。
 - 完了条件: `cargo test -p memo-core location` と `cargo test -p memo-core instance` が PASS し、`make lint` が通る。
 
-### S3. rmemo: リモートの引数を開く  [~] 実行中
+### S3. rmemo: リモートの引数を開く  [x] 完了
 - 担当: general-purpose
 - 依存: S2
 - 対象: `crates/rmemo/src/startup.rs`、`crates/rmemo/src/remote_ui.rs`
@@ -143,7 +143,7 @@
   - 先頭の説明のコメントを、動きに合わせて直す。
 - 完了条件: `cargo build --workspace` と `make lint` が通り、`cargo test -p rmemo tests_files` が PASS。
 
-### S4. 結合テスト  [~] 実行中
+### S4. 結合テスト  [x] 完了
 - 担当: general-purpose
 - 依存: S3
 - 対象: `crates/rmemo/src/tests_remote.rs`
@@ -157,13 +157,13 @@
   - `handle_request(Request::Open(...))` でも、リモートのファイルが開く。
 - 完了条件: `cargo test -p rmemo tests_remote` が PASS。
 
-### S5. テストの全件  [ ] 未着手
+### S5. テストの全件  [x] 完了
 - 担当: メイン
 - 依存: S4
 - 作業: `make lint`、`make test`、Windows 向けの `cargo check` と `cargo clippy`。
 - 完了条件: すべて通る。失敗があれば原因を特定し、該当のステップに戻る。
 
-### S6. レビュー  [ ] 未着手
+### S6. レビュー  [~] 実行中
 - 担当: メイン (`/code-review`)
 - 依存: S5
 - 作業: `main` との差分をレビューし、指摘を直すか、採らない理由を進捗ログに書く。
@@ -220,6 +220,8 @@
 - 2026-12-24: 利用者が計画を承認 (方式は B、版は 1.1.0 のまま)。
 - 2026-12-24 S1: `feature/issue28-cli-remote` を `origin/main` から作成し、計画をコミット。
 - 2026-12-24 S2: 完了。`location` 17 件、`instance` 40 件、`tests_files` 65 件が PASS。UTF-8 でない `/ssh:` の引数を動いている xmemo に渡すと、置換文字を含む場所として開こうとして失敗したタブになる (自分が本体のときはエラーのダイアログ)。まれで害が無いので、対策しない。
+- 2026-12-24 S3、S4: 完了。結合テストを 10 件足した。途中の引数が、既にある未読み込みか失敗したタブの場所だと、そのタブの読み込みもその場で始まり、最後のタブは待ってから読み込む (断られない)。
+- 2026-12-24 S5: 完了。`make lint`、`make test` (memo-core 665 件、rmemo 343 件が PASS、5 件 ignored)、Windows 向けの check と clippy が通った。
 
 ## 改訂履歴
 
