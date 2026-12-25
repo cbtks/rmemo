@@ -1,6 +1,7 @@
 # issue #33: /ssh: のエラーの文言「場所が不正です」を rviewer が目印に使っていることを、コードに書く
 
 - 状態: 実行中
+- PR: https://github.com/cbtks/rmemo/pull/34
 - issue: https://github.com/cbtks/rmemo/issues/33
 - ブランチ: `feature/issue33-ssh-marker-comment`
 - 作成: 2026-12-26
@@ -47,6 +48,7 @@ rviewer は、xmemo が引数の `/ssh:` に対応しているかを、実行フ
 - 版を出力するオプションを xmemo に足し、文言に頼らない形にすること: issue の範囲を超え、rviewer の変更も要る。
 - 目印だけを確かめるテスト: 文言を変えれば既存のテストが失敗するので、足さない。
 - 版を 1.1.0 より上げること: 次に Store に出すときに、決まった手順で上げる。
+- Windows で、二重起動の防止の待ち受けを止める処理 (`Server::close`、`crates/memo-core/src/instance.rs:581`) が、まれに終わらないこと (S6 の CI で見つけた): この issue とは別の、前からある不具合。待ち受けのスレッドが `closed` を見てから `accept` に入るまでの間に、`close` がダミーの接続を作って切ると、interprocess 2.4.11 の `block_on_connect` が `ERROR_NO_DATA` を受けてその接続を捨て、次の接続を待ち続ける。`close` はスレッドの終わりを待つので戻らない。コードを読んだ見立てで、再現はしていない。
 
 ## ステップ
 
@@ -117,6 +119,8 @@ rviewer は、xmemo が引数の `/ssh:` に対応しているかを、実行フ
 - 2026-12-26 S1、S2: ブランチを作り、`startup.rs` にコメントを足した。コードの変更は無い。
 - 2026-12-26 S3: memo-core 667 件、rmemo 347 件が PASS (ほかに rmemo の 5 件は速さの測定で対象外)。`make lint`、Windows 向けの clippy も PASS。
 - 2026-12-26 S4: `/code-review` (low) の指摘は無し。
+- 2026-12-26 S6: 利用者の承認を得て push し、PR #34 を作成。CI は 2 回分のうち、pull_request の回は ubuntu、windows、msix がすべて通った。push の回は、windows のテスト `instance::tests::live_server_address_in_use` が終わらず、45 分の制限で打ち切られた (ubuntu と msix は通った)。
+  - 差分はコメントだけで、同じコミットのもう一方の回では同じテストが通っているので、前からある不具合とみなす。原因の見立ては「非スコープ」に書いた。
 
 ## 改訂履歴
 
