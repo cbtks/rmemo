@@ -6,7 +6,7 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use super::testkit::{PASSWORD, SftpEnv};
+use super::testkit::{DeadPort, PASSWORD, SftpEnv};
 use super::*;
 use crate::location::RemoteLocation;
 use crate::osdep::Os;
@@ -1165,13 +1165,11 @@ async fn reconnect_gives_up_when_server_gone() {
     let mgr = t.mgr();
     let loc = t.loc();
     exists(&mgr, &loc, "/home/user").await.unwrap();
-    // 繋ぎ直す先を、待ち受けていないポートにする。ポートは listen しないソケットで持ち続ける
-    // (手放すと、並行して動く別のテストのサーバーが同じポートで待ち受けることがある)
-    let reserved = tokio::net::TcpSocket::new_v4().unwrap();
-    reserved.bind("127.0.0.1:0".parse().unwrap()).unwrap();
-    let dead = reserved.local_addr().unwrap().port();
+    // 繋ぎ直す先を、待ち受けていないポートにする
+    let dead = DeadPort::new();
     t.env.write_config(&format!(
-        "Host test\n  HostName 127.0.0.1\n  Port {dead}\n  User user\n"
+        "Host test\n  HostName 127.0.0.1\n  Port {}\n  User user\n",
+        dead.port()
     ));
     t.env.drop_connections();
     let e = exists(&mgr, &loc, "/home/user").await.unwrap_err();
