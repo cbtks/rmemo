@@ -20,7 +20,7 @@ use memo_core::editor::AutosavePlan;
 use memo_core::instance::Request;
 use memo_core::keymap::Scheme;
 use memo_core::location::{DocPath, OpenTarget, RemoteLocation};
-use memo_core::remote::testkit::{FileAttributes, PASSWORD, SftpEnv};
+use memo_core::remote::testkit::{DeadPort, FileAttributes, PASSWORD, SftpEnv};
 use memo_core::remote::worker::{BUSY_MSG, BUSY_SAVE_MSG, CANCELLED_MSG, Job, JobCtx, JobResult};
 use memo_core::remote::{self, RemoteError, RemoteOptions, SecretKind};
 use memo_core::textio::{DiskStamp, Newline, TextEncoding};
@@ -1631,9 +1631,20 @@ fn quit_does_not_stat_unmodified_remote_tab() {
 fn quit_stat_failure_is_treated_as_same() {
     // 外部の確認 (stat) に失敗したら「同じ」として、保存の確認へ進む
     let r = R::key();
-    let t = r.opened("a.txt", "one\n");
+    r.alias_config();
+    std::fs::write(r.file("a.txt"), "one\n").unwrap();
+    let loc = r.named(None, "test", None, "a.txt");
+    let t = r.open(loc.clone()).unwrap();
     r.set_text(t, "two\n");
-    r.env.knobs().lock().unwrap().stat_hook = None;
+    // サーバーのファイルを消しておく。stat が成功すれば「無い」と分かり、保存の確認を出さずに
+    // 無名タブへ移す。だから、確認が出ることが、stat が失敗したことの証拠になる
+    std::fs::remove_file(r.file("a.txt")).unwrap();
+    // 接続を切り、繋ぎ直す先を、待ち受けていないポートにする
+    let dead = DeadPort::new();
+    r.env.write_config(&format!(
+        "Host test\n  HostName 127.0.0.1\n  Port {}\n  User user\n",
+        dead.port()
+    ));
     r.env.drop_connections();
     r.f.dialogs.answer_choose(&[1]); // 保存しない
     let res = Flags::default();
@@ -1642,6 +1653,7 @@ fn quit_stat_failure_is_treated_as_same() {
     assert_eq!(*res.borrow(), vec![true]);
     assert_eq!(r.chooses().len(), 1);
     assert_eq!(r.chooses()[0].0, "変更を保存しますか?");
+    assert_eq!(r.path(t), Some(DocPath::Remote(loc))); // 無名タブに移していない
 }
 
 #[test]

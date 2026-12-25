@@ -29,6 +29,7 @@ use russh_sftp::protocol::{
     Version,
 };
 use sha1::{Digest, Sha1};
+use tokio::net::TcpSocket;
 use tokio::sync::{broadcast, oneshot};
 
 use crate::osdep::Env;
@@ -116,6 +117,33 @@ struct Shared {
     modes: Mutex<HashMap<PathBuf, u32>>,
     /// 接続を切る合図。各接続は、閉じてから、受け取ったものを捨てる。
     kill: broadcast::Sender<std::sync::mpsc::Sender<()>>,
+}
+
+/// 待ち受けていないポート。ここへの接続は必ず失敗する。
+///
+/// listen しないソケットで、`Drop` まで持ち続ける (手放すと、並行して動く別のテストのサーバーが、
+/// 同じポートで待ち受けることがある)。
+pub struct DeadPort {
+    sock: TcpSocket,
+}
+
+impl DeadPort {
+    pub fn new() -> DeadPort {
+        let sock = TcpSocket::new_v4().expect("ソケットを作れない");
+        sock.bind(([127, 0, 0, 1], 0).into())
+            .expect("空きポートを取れない");
+        DeadPort { sock }
+    }
+
+    pub fn port(&self) -> u16 {
+        self.sock.local_addr().expect("local_addr").port()
+    }
+}
+
+impl Default for DeadPort {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 /// 動いている試験用のサーバー。`Drop` で止める。
