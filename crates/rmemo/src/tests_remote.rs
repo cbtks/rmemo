@@ -1637,7 +1637,7 @@ fn quit_stat_failure_is_treated_as_same() {
     let t = r.open(loc.clone()).unwrap();
     r.set_text(t, "two\n");
     // サーバーのファイルを消しておく。stat が成功すれば「無い」と分かり、保存の確認を出さずに
-    // 無名タブへ移す。だから、確認が出ることが、stat が失敗したことの証拠になる
+    // 無名タブへ移す。だから、問い合わせを始めたうえで確認が出れば、stat は失敗している
     std::fs::remove_file(r.file("a.txt")).unwrap();
     // 接続を切り、繋ぎ直す先を、待ち受けていないポートにする
     let dead = DeadPort::new();
@@ -1649,6 +1649,7 @@ fn quit_stat_failure_is_treated_as_same() {
     r.f.dialogs.answer_choose(&[1]); // 保存しない
     let res = Flags::default();
     r.quit_start(&res);
+    assert!(r.busy()); // 問い合わせを始めた (省いて「同じ」としたのではない)
     r.settle();
     assert_eq!(*res.borrow(), vec![true]);
     assert_eq!(r.chooses().len(), 1);
