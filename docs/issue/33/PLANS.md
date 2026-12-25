@@ -50,13 +50,13 @@ rviewer は、xmemo が引数の `/ssh:` に対応しているかを、実行フ
 
 ## ステップ
 
-### S1. 準備  [ ] 未着手
+### S1. 準備  [x] 完了
 - 担当: メイン
 - 依存: なし
 - 作業: `main` を最新にし、`feature/issue33-ssh-marker-comment` を作る。`docs/issue/33/PLANS.md` をコミットする (`issue #33 の計画を追加 (#33)`)。
 - 完了条件: `git status` がクリーンで、作業ブランチにいる。
 
-### S2. コメントの追加  [ ] 未着手
+### S2. コメントの追加  [x] 完了
 - 担当: メイン (数行の変更のため)
 - 依存: S1
 - 対象: `crates/rmemo/src/startup.rs` の `open_target`
@@ -72,7 +72,7 @@ rviewer は、xmemo が引数の `/ssh:` に対応しているかを、実行フ
   コミットする (`/ssh: のエラーの文言を rviewer が目印に使っていることをコメントに書く (#33)`)。
 - 完了条件: `git diff main -- crates` が、コメントの追加だけになっている。
 
-### S3. 確認  [ ] 未着手
+### S3. 確認  [~] 実行中
 - 担当: メイン
 - 依存: S2
 - 作業: `make lint`、`make test`、Windows 向けの clippy。Windows 向けは出力先が別なので、`make lint` と同時に動かしてよい。
@@ -114,6 +114,7 @@ rviewer は、xmemo が引数の `/ssh:` に対応しているかを、実行フ
 ## 進捗ログ
 
 - 2026-12-26: rviewer 側の見分け方と、release ビルドに文言が入ることを確かめ、計画を作成。
+- 2026-12-26 S1、S2: ブランチを作り、`startup.rs` にコメントを足した。コードの変更は無い。
 
 ## 改訂履歴
 
