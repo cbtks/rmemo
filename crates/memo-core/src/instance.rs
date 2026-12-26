@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use interprocess::local_socket::traits::{Listener as _, Stream as _};
 use interprocess::local_socket::{GenericFilePath, ListenerOptions, Stream, ToFsName};
@@ -41,6 +41,8 @@ pub const CLIENT_TIMEOUT: Duration = Duration::from_secs(3);
 pub const UNIX_PATH_LIMIT: usize = 100;
 /// `negotiate` の既定の試行回数。
 pub const NEGOTIATE_ATTEMPTS: usize = 5;
+/// `Server::close` が、待ち受けのスレッドの終わりを待つ上限。
+const CLOSE_TIMEOUT: Duration = Duration::from_secs(1);
 /// 同時に処理する接続の上限 (超えた接続は切る)。
 const MAX_ACTIVE_HANDLERS: usize = 8;
 
@@ -578,15 +580,27 @@ impl Server {
 
     /// 待ち受けを止める。accept 中のスレッドを起こして終わらせ、以後は誰も接続できない。
     /// 閉じた後に届いた要求は処理しない。
+    /// スレッドを起こせないときは、`CLOSE_TIMEOUT` で諦めて戻る (待ち受けは残ることがあるが、次に
+    /// 受けた接続は処理せずに切って終わる)。ダミーの接続を作る時間は、この上限に含まない。
     pub fn close(&mut self) {
         if self.closed.swap(true, Ordering::SeqCst) {
             return;
         }
-        // accept で待っているスレッドを、ダミーの接続で起こす (認証の前に切る)
-        let _ = connect(&self.addr);
+        // accept で待っているスレッドを、ダミーの接続で起こす。接続は、スレッドが終わるまで切らない。
+        // Windows では、accept に入る前に切れた接続は捨てられ、次の接続を待ち続ける (#35)
+        let wake = connect(&self.addr);
         if let Some(t) = self.thread.take() {
-            let _ = t.join();
+            // unix でソケットのファイルが消えると、繋げないか、同じ場所で待ち受けた別のインスタンスに
+            // 繋がり、起こせない。繋げないのは、スレッドが終わる途中のときもあるので、どちらも待つ
+            let end = Instant::now() + CLOSE_TIMEOUT;
+            while !t.is_finished() && Instant::now() < end {
+                thread::sleep(Duration::from_millis(1));
+            }
+            if t.is_finished() {
+                let _ = t.join();
+            }
         }
+        drop(wake);
     }
 }
 
@@ -709,7 +723,6 @@ pub fn negotiate(config: &Config, message: &Value, attempts: usize) -> Negotiati
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Instant;
 
     /// 短い一時ディレクトリ (AF_UNIX のパス長の上限に収まる) の下に、データ置き場と runtime を作る。
     /// 実際の rmemo (~/.xmemo、$XDG_RUNTIME_DIR) には触らない。
@@ -1356,6 +1369,68 @@ mod tests {
         let c = f.config();
         let _server = start(&c);
         assert!(matches!(Server::start(&c), Err(StartError::AddressInUse)));
+    }
+
+    /// 別のスレッドで `close` を呼び、時間内に戻ったか。戻らなくても、テストは止まらずに失敗する。
+    fn closes_in_time(mut server: Server) -> bool {
+        let (tx, rx) = mpsc::channel();
+        thread::spawn(move || {
+            server.close();
+            let _ = tx.send(());
+        });
+        rx.recv_timeout(Duration::from_secs(5)).is_ok()
+    }
+
+    /// 待ち受けのスレッドが `closed` を見た後、`accept` に入る前に `close` を呼んだ状態を、遅れて
+    /// `accept` に入るスレッドで作る (#35。Windows では、その間に切れた接続は捨てられる)。
+    /// 順序は待ち時間で作るので、`close` が 300ms より遅れると、この状態にならずに成功する。
+    #[test]
+    fn close_returns_when_accept_starts_late() {
+        let f = Fixture::new();
+        let addr = address(&f.config()).unwrap();
+        let name = addr.as_os_str().to_fs_name::<GenericFilePath>().unwrap();
+        let listener = ListenerOptions::new().name(name).create_sync().unwrap();
+        let (_tx, rx) = mpsc::channel();
+        let (done, accepted) = mpsc::channel();
+        let thread = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(300));
+            let _ = done.send(listener.accept().is_ok());
+        });
+        assert!(closes_in_time(Server {
+            addr,
+            rx,
+            closed: Arc::new(AtomicBool::new(false)),
+            thread: Some(thread),
+        }));
+        // 上限で諦めたのではなく、スレッドが起きて終わっている
+        assert_eq!(accepted.try_recv(), Ok(true));
+    }
+
+    /// ソケットのファイルが消えていると、繋いで起こすことができない。それでも `close` は戻る (#35)。
+    #[cfg(unix)]
+    #[test]
+    fn close_returns_when_socket_file_is_gone() {
+        let f = Fixture::new();
+        let server = start(&f.config());
+        thread::sleep(Duration::from_millis(200)); // accept で待つまで
+        fs::remove_file(server.address()).unwrap();
+        assert!(closes_in_time(server));
+    }
+
+    /// ソケットのファイルが消えた後に、別のインスタンスが同じ場所で待ち受けていると、起こすための
+    /// 接続はそちらに届く。それでも `close` は戻り、別のインスタンスは使い続けられる (#35)。
+    #[cfg(unix)]
+    #[test]
+    fn close_returns_when_another_server_took_the_path() {
+        let f = Fixture::new();
+        let c = f.config();
+        let old = start(&c);
+        thread::sleep(Duration::from_millis(200)); // accept で待つまで
+        fs::remove_file(old.address()).unwrap();
+        let new = start(&c);
+        assert!(closes_in_time(old));
+        assert!(send(&c, &json!({"cmd": "activate"})));
+        assert_eq!(recv(&new), Some(Request::Activate));
     }
 
     #[test]
