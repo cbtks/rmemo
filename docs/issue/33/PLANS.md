@@ -1,6 +1,6 @@
 # issue #33: /ssh: のエラーの文言「場所が不正です」を rviewer が目印に使っていることを、コードに書く
 
-- 状態: 実行中
+- 状態: 完了 (2026-12-26)
 - PR: https://github.com/cbtks/rmemo/pull/34
 - issue: https://github.com/cbtks/rmemo/issues/33
 - ブランチ: `feature/issue33-ssh-marker-comment`
@@ -48,7 +48,7 @@ rviewer は、xmemo が引数の `/ssh:` に対応しているかを、実行フ
 - 版を出力するオプションを xmemo に足し、文言に頼らない形にすること: issue の範囲を超え、rviewer の変更も要る。
 - 目印だけを確かめるテスト: 文言を変えれば既存のテストが失敗するので、足さない。
 - 版を 1.1.0 より上げること: 次に Store に出すときに、決まった手順で上げる。
-- Windows で、二重起動の防止の待ち受けを止める処理 (`Server::close`、`crates/memo-core/src/instance.rs:581`) が、まれに終わらないこと (S6 の CI で見つけた): この issue とは別の、前からある不具合。待ち受けのスレッドが `closed` を見てから `accept` に入るまでの間に、`close` がダミーの接続を作って切ると、interprocess 2.4.11 の `block_on_connect` が `ERROR_NO_DATA` を受けてその接続を捨て、次の接続を待ち続ける。`close` はスレッドの終わりを待つので戻らない。コードを読んだ見立てで、再現はしていない。
+- Windows で、二重起動の防止の待ち受けを止める処理 (`Server::close`、`crates/memo-core/src/instance.rs:581`) が、まれに終わらないこと (S6 の CI で見つけた): この issue とは別の、前からある不具合。待ち受けのスレッドが `closed` を見てから `accept` に入るまでの間に、`close` がダミーの接続を作って切ると、interprocess 2.4.11 の `block_on_connect` が `ERROR_NO_DATA` を受けてその接続を捨て、次の接続を待ち続ける。`close` はスレッドの終わりを待つので戻らない。コードを読んだ見立てで、再現はしていない。#35 で扱う。
 
 ## ステップ
 
@@ -89,14 +89,14 @@ rviewer は、xmemo が引数の `/ssh:` に対応しているかを、実行フ
 ### S5. ドキュメント  [-] 省略
 - 理由: コメントだけの変更で、利用者向けの動きも開発の手順も変わらない。
 
-### S6. PR 発行  [~] 実行中
+### S6. PR 発行  [x] 完了
 - 担当: メイン
 - 依存: S4
 - 作業: コミットを整理し、push して PR を作る。手動確認は「アプリの動きが変わらないので、無し」とする。
 - ⏸ 利用者確認: push の前に、コミットの一覧と PR 本文の案を示して承認を得る。
 - 完了条件: PR の URL を記録し、CI (ubuntu、windows、msix) が通った。
 
-### S7. 後始末  [ ] 未着手
+### S7. 後始末  [x] 完了
 - 担当: メイン
 - 依存: S6
 - 作業: 非スコープの項目と、作業中に見つけた別の不具合を、issue にするかを確かめる。
@@ -121,6 +121,7 @@ rviewer は、xmemo が引数の `/ssh:` に対応しているかを、実行フ
 - 2026-12-26 S4: `/code-review` (low) の指摘は無し。
 - 2026-12-26 S6: 利用者の承認を得て push し、PR #34 を作成。CI は 2 回分のうち、pull_request の回は ubuntu、windows、msix がすべて通った。push の回は、windows のテスト `instance::tests::live_server_address_in_use` が終わらず、45 分の制限で打ち切られた (ubuntu と msix は通った)。
   - 差分はコメントだけで、同じコミットのもう一方の回では同じテストが通っているので、前からある不具合とみなす。原因の見立ては「非スコープ」に書いた。
+- 2026-12-26 S7: 利用者の承認を得て、`Server::close` が終わらないことがある不具合を #35 として起票。ほかの非スコープの項目は起票しない。
 
 ## 改訂履歴
 
