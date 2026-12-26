@@ -45,6 +45,10 @@ impl App {
             }
             OpenTarget::Remote(loc) => self.open_remote_tab(loc.clone()),
             OpenTarget::Invalid { text, reason } => {
+                // 「場所が不正です」は変えない。rviewer (cbtks/rviewer) が、xmemo が引数の `/ssh:` に
+                // 対応しているかを、実行ファイルの中にこの文言 (UTF-8) があるかで見分けている。変えると、
+                // rviewer はエラーを出さずに、サーバーのファイルではなく手元の写しを開くようになる。
+                // 変えるときは、rviewer の `crates/rviewer-core/src/xmemo.rs` の `MARKER` も直す
                 self.dialogs
                     .error(&format!("場所が不正です: {text}: {reason}"));
             }
