@@ -1,6 +1,7 @@
 # issue #35: Windows で、二重起動の防止の待ち受けを止める処理が、まれに終わらない
 
 - 状態: 実行中
+- PR: https://github.com/cbtks/rmemo/pull/36
 - issue: https://github.com/cbtks/rmemo/issues/35
 - ブランチ: `feature/issue35-server-close`
 - 作成: 2026-12-26
@@ -18,7 +19,7 @@
 
 ## 現状の調査結果
 
-### 原因 1: Windows で、起こすための接続が捨てられる (issue の件。再現はしていない)
+### 原因 1: Windows で、起こすための接続が捨てられる (issue の件。S5 の CI で再現した)
 
 - `close` は `let _ = connect(&self.addr);` で繋ぐ。`let _ =` なので、接続はその場で切れる。
 - `serve` (`instance.rs:599`) は、`closed` を見てから `accept` を呼ぶ。その間に接続が作られて切れると、`ConnectNamedPipe` は `ERROR_NO_DATA` を返す。interprocess 2.4.11 の `block_on_connect` (`src/os/windows/named_pipe/listener.rs`) は、その接続を捨てて次の接続を待つ。`accept` が戻らないので、`closed` を見直さない。
@@ -135,7 +136,7 @@ drop(wake);
   - `main` との差分を `/code-review` でレビューし、指摘を直すか、採らない理由を進捗ログに書く。
 - 完了条件: すべて PASS。繰り返しでの失敗が 0 回。未対応の指摘が無い。直したら、このステップをやり直す。
 
-### S5. Windows での再現と修正の確認、PR 発行  [ ] 未着手
+### S5. Windows での再現と修正の確認、PR 発行  [x] 完了
 - 担当: メイン
 - 依存: S4
 - ⏸ 利用者確認: push の前に、コミットの一覧と PR 本文の案を示し、一時的なブランチの push と削除も含めて承認を得る。
@@ -151,7 +152,7 @@ drop(wake);
 ### S6. ドキュメント  [-] 省略
 - 理由: 利用者向けの使い方も開発の手順も変わらない。`README.md` に、この不具合の記載は無い。
 
-### S7. 後始末  [ ] 未着手
+### S7. 後始末  [~] 実行中
 - 担当: メイン
 - 依存: S5
 - 作業: 非スコープの項目と、作業中に見つけた別の不具合を、issue にするかを確かめる。
@@ -166,7 +167,7 @@ drop(wake);
 
 ### リスク
 
-- Windows の原因 1 は、まだ見立て。S5 で確かめる。
+- Windows の原因 1 は見立てだったが、S5 の CI で再現した。
 - Windows の `connect` は、空いているパイプが無いと、空くまで上限なしで待つ。前の接続が捨てられるか、次の待ち受けが作られれば空くので、待ち続けることは無い見込み。これは今と同じ動きで、CI で見る。
 - 手動確認は要らない見込み。アプリの終了でこのタイミングを狙って起こすことはできず、テストで確かめる。
 
@@ -177,6 +178,7 @@ drop(wake);
 - 2026-12-26 S4 (1 回目): 確認はすべて PASS。`/code-review` の指摘は 3 件。原因 3 は、利用者の判断で、待つ時間に上限を付けて直し、テスト `close_returns_when_another_server_took_the_path` を足した。`close` の説明の不足と、`close_returns_when_accept_starts_late` の順序が待ち時間によることは、コメントに書いた。
 - 2026-12-26 S4 (2 回目): 上限を付けた後の `/code-review` の指摘は 3 件。スレッドが終わる途中で接続が失敗すると、終わりを待たずに戻る問題 (初めの形の方式 A でできたもの) は、接続の成否によらず上限まで待つ形にして直した。上限に接続の時間が入らないことは、`close` の説明に書いた。残りの 1 件は「非スコープ」に書いた。
 - 2026-12-26 S4: 直した後、memo-core 670 件、rmemo 347 件が PASS (ほかに rmemo の 5 件は速さの測定で対象外)。`make lint`、Windows 向けの clippy も PASS。新しいテスト 3 つの繰り返しは 50 回中 0 回の失敗。直す前のコードでは、Linux で 3 つのうち 2 つが失敗した。
+- 2026-12-26 S5: 利用者の承認を得て push し、PR #36 を作成。CI は 2 回分とも ubuntu、windows、msix がすべて通った。テストだけを足した一時的なブランチ (`main` + テスト) の CI では、windows で `close_returns_when_accept_starts_late` だけが失敗し、原因 1 を再現した (https://github.com/cbtks/rmemo/actions/runs/51950314126)。ubuntu では残りの 2 つが失敗した。一時的なブランチは消した。
 
 ## 改訂履歴
 
