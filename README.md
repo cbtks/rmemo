@@ -105,7 +105,7 @@ xmemo [ファイル...]
 xmemo /ssh:user@host:/home/user/a.txt
 ```
 
-`/ssh:` で始まる引数は、SSH のサーバーのファイルとして開きます (下の「コマンドラインで開く」)。
+`/ssh:` で始まる引数は、SSH のサーバーのファイルとして開きます (下の「コマンドラインで開く」。Microsoft Store 版では 1.2.0 から)。
 
 動いている xmemo があれば、ファイルはそのウィンドウのタブで開き、そのウィンドウを前面に出します。この二重起動の防止は、環境変数 `RMEMO_SINGLE_INSTANCE=0` (`false` / `off` / `no` でも同じ) で無効にできます。通信は Ubuntu では `$XDG_RUNTIME_DIR` のソケット、Windows では名前付きパイプを使い、認証します。
 

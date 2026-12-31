@@ -46,7 +46,7 @@ Markdown は、Mermaid の図を含めて、既定のブラウザでプレビュ
 ・Markdown (Mermaid の図を含む) のブラウザでのプレビュー
 ・マウスで選んだ文字をクリップボードにコピー、右クリックで貼り付け
 ・文字コードは UTF-8 と Shift_JIS (CP932)。改行は CRLF と LF
-・SSH のサーバーのファイルを SFTP で開いて保存 (鍵、ssh-agent、パスワード、ProxyJump に対応)
+・SSH のサーバーのファイルを SFTP で開いて保存 (鍵、ssh-agent、パスワード、ProxyJump に対応)。コマンドラインからも開けます
 ・ライトとダークの外観 (Windows の設定に追従)
 
 ■ ご注意
@@ -58,6 +58,15 @@ Markdown は、Mermaid の図を含めて、既定のブラウザでプレビュ
 オープンソース (MIT License) です。利用状況の送信や広告はありません。
 ```
 
+### このバージョンの最新情報 (1500 文字まで)
+
+1.2.0 の文。Store で公開した前の版 (1.1.0) からの変更を書いてある。版を出すたびに、英語の "What's new in this version" と一緒に書き直す。
+
+```
+・コマンドラインから SSH のサーバーのファイルを開けるようにしました (例: xmemo /ssh:user@host:/home/user/a.txt)
+・終了の処理が、まれに終わらないことがある問題を直しました
+```
+
 ### 機能 (1 つ 200 文字、20 個まで)
 
 - タブで複数のテキストと Markdown を同時に編集
@@ -66,7 +75,7 @@ Markdown は、Mermaid の図を含めて、既定のブラウザでプレビュ
 - Emacs 風と Windows 風のキー操作を切り替え
 - 行番号、インクリメンタルサーチ、置換
 - UTF-8 と Shift_JIS (CP932) に対応
-- SSH (SFTP) のサーバーのファイルを開いて保存 (鍵、ssh-agent、パスワード、ProxyJump)
+- SSH (SFTP) のサーバーのファイルを開いて保存 (鍵、ssh-agent、パスワード、ProxyJump)。コマンドラインからも開ける
 - 未知の SSH ホスト鍵は、指紋を表示して確認
 - マウスで選んでコピー、右クリックで貼り付け
 - ライトとダークの外観 (Windows の設定に追従)
@@ -120,7 +129,7 @@ Main features
 - Markdown preview in your browser, including Mermaid diagrams
 - Copy by selecting with the mouse, and paste with a right click
 - UTF-8 and Shift_JIS (CP932) encodings, CRLF and LF line endings
-- Open and save files on SSH servers over SFTP (keys, ssh-agent, passwords, and ProxyJump)
+- Open and save files on SSH servers over SFTP (keys, ssh-agent, passwords, and ProxyJump). You can also open them from the command line
 - Light and dark appearance that follows the Windows setting
 
 Please note
@@ -132,6 +141,15 @@ Please note
 xmemo is open source (MIT License). It has no usage reporting and no advertising.
 ```
 
+### What's new in this version
+
+1.2.0 の文 (1.1.0 からの変更)。日本語の「このバージョンの最新情報」と同じ内容にし、版を出すたびに一緒に書き直す。
+
+```
+- You can now open files on SSH servers from the command line (for example, xmemo /ssh:user@host:/home/user/a.txt).
+- Fixed a rare problem where xmemo might not finish exiting.
+```
+
 ### Features
 
 - Edit several text and Markdown documents at once in tabs
@@ -140,7 +158,7 @@ xmemo is open source (MIT License). It has no usage reporting and no advertising
 - Switch between Emacs-style and Windows-style key bindings
 - Line numbers, incremental search, and replace
 - UTF-8 and Shift_JIS (CP932) encodings
-- Open and save files on SSH (SFTP) servers (keys, ssh-agent, passwords, ProxyJump)
+- Open and save files on SSH (SFTP) servers (keys, ssh-agent, passwords, ProxyJump). You can also open them from the command line
 - Shows the fingerprint of unknown SSH host keys for confirmation
 - Copy by selecting with the mouse, and paste with a right click
 - Light and dark appearance that follows the Windows setting
@@ -215,6 +233,7 @@ You can also start xmemo from PowerShell or the Run dialog with the command "xme
 
 D. SSH (optional)
 This needs your own SSH server with SFTP. Menu "ファイル" (File) > "開く" (Open), select the "リモート" (Remote) tab, enter user@host in "接続先" (Host), and click "接続" (Connect). The app asks for a password if one is needed, and does not save it.
+You can also open a remote file from PowerShell with the command: xmemo /ssh:user@host:/path/to/file
 
 Uninstalling removes the unnamed memos and settings. This is stated in the Store description.
 To exit, use menu "ファイル" (File) > "終了" (Quit).
@@ -258,3 +277,18 @@ To exit, use menu "ファイル" (File) > "終了" (Quit).
 6. 問題が無ければ、公開の範囲を「パブリック ユーザー」に変えた提出を作る。もう一度認定を受けることがある。
 7. 掲載の言語ごとに Store のページを開き、説明がその言語で出ることを確かめる (rviewer では、英語のページでも短い説明が日本語のまま出た)。
 8. Store の URL を、この控えの「基本の情報」と `README.md` に足す。
+
+### 2 回目からの更新
+
+上の手順は初回のもの。更新では、次のようにする。
+
+1. 公開の前に、確認に使う PC に、Store から前の版を入れ、無名メモを書き、設定を変えておく (公開の後では、前の版を入れられない)。`package.ps1 -Run` の登録が残っていれば、先に外す。
+2. 上の手順 1 と 2 のとおりに、版を上げた `.msix` を用意する。
+3. 「このバージョンの最新情報」と "What's new in this version" を、前に公開した版からの変更に書き直す。
+4. Partner Center で更新の提出を作り、次を変える。ほかは前の提出のまま使う。
+   - 価格と使用可能状況: 公開の範囲は変えない。
+   - パッケージ: 前の版の `.msix` を、手順 2 のものに差し替える。
+   - 掲載: 日本語と英語の両方に、手順 3 の最新情報を入れる。説明、機能、スクリーンショットは、変えたものだけ入れ直す。
+   - 提出のオプション: 審査担当者向けの注記を変えたときは、入れ直す。
+5. 公開されたら、手順 1 の PC で更新し、版が上がったことと、無名メモと設定が残ることを確かめる。
+6. 入れた人の版は、元に戻せない。問題があれば、直して、さらに上の版を出す。
