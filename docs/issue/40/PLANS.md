@@ -60,13 +60,13 @@
 - `main` を最新にしてブランチを作り、`docs/issue/40/PLANS.md` をコミットする
 - 完了条件: 作業ブランチ上で `git status` がクリーン
 
-### S2. Windows の関連付けの調べ方を確かめる  [~] 実行中
+### S2. Windows の関連付けの調べ方を確かめる  [x] 完了
 - 担当: general-purpose / 依存: S1
 - 使い捨てのプログラムで `.html` `.eml` `.ics` `.csv` `.tsv` `.txt` と未登録の拡張子を `AssocQueryStringW` で調べる。アプリは起動しない
 - 確かめること: ストアアプリ (この PC の `.ics`) を「あり」、未登録を「なし」、xmemo 自身を「自身」と判定できるか。未登録で `OpenWith.exe` が返るなら「なし」と扱う
 - 完了条件: 使うフラグと判定の条件を進捗ログに書いた。判定できなければ、方式を利用者に相談する
 
-### S3. memo-core  [ ] 未着手
+### S3. memo-core  [~] 実行中
 - 担当: general-purpose / 依存: S2
 - 対象: `preview.rs` (判定、対象外の一覧、一時ファイル名)、`osdep.rs`、`Cargo.toml`、`keymap.rs:260` (説明を `ファイルのプレビュー` に変える)、README のキー表 2 か所 (一致を確かめるテストがあるので同時に直す)
 - テスト: 拡張子の判定 (対象外の全件、大文字、`a.html.bat`、`a.bat.`、拡張子なし、リモート)、実行の権限 (Linux)、xmemo 自身の判定、`xdg-mime` の出力の解釈、振り替えられたパスの変換
@@ -132,6 +132,13 @@
 ## 進捗ログ
 
 - 2027-01-02 S1: `main` からブランチを作り、計画をコミットした
+- 2027-01-02 S2: 計画の方式で判定できる。`AssocQueryStringW` はフラグ 0、verb `open` で呼ぶ (`ASSOCF_INIT_IGNOREUNKNOWN` は `.tsv` でメモ帳を返すので使わない)。判定の順番:
+  1. APPID が `cbtks.xmemo_` で始まる → 自身
+  2. EXECUTABLE のファイル名が `xmemo.exe` → 自身、`OpenWith.exe` → なし、そのほか → ほかのアプリ
+  3. EXECUTABLE が 0x80070483 (関連付けなし) → APPID か DELEGATEEXECUTE が取れれば、ほかのアプリ (`.vcf` などのストアアプリは EXECUTABLE を返さない)。どちらも取れなければ、なし
+  4. EXECUTABLE がそのほかのエラー → 分からない (そのまま開く)
+  - `AssocIsDangerous` は `.html` `.eml` `.csv` `.ics` `.txt` では false なので、拒否に使える。`.py` `.rb` `.sh` `.application` `.search-ms` も false なので、自前の一覧も要る
+  - この PC では `.csv` `.tsv` `.eml` が「なし」、`.txt` `.md` が xmemo 自身、`.html` `.ics` `.log` が「ほかのアプリ」。実際に開く動きとパッケージ版の中からの判定は S8 で見る
 
 ## 改訂履歴
 
