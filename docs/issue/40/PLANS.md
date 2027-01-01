@@ -72,19 +72,19 @@
 - テスト: 拡張子の判定 (対象外の全件、大文字、`a.html.bat`、`a.bat.`、拡張子なし、リモート)、実行の権限 (Linux)、xmemo 自身の判定、`xdg-mime` の出力の解釈、振り替えられたパスの変換
 - 完了条件: `cargo test -p memo-core` が PASS
 
-### S4. rmemo  [~] 実行中
+### S4. rmemo  [x] 完了
 - 担当: general-purpose / 依存: S3
 - 対象: `preview_ui.rs`、`app.rs`、`main.rs`、`menu.rs`、`ui/main.slint`、`tests.rs`、`tests_menu.rs`、`tests_remote.rs`
 - 項目名: `ファイルのプレビュー (M-p)`、`　Markdown のHTMLタグ`、`　Markdownに行番号をつける` (この前にチェックの印 `✓ ` か全角の空白が付く)
 - テスト: 変更なしで元のパスが渡る、未保存の 3 つの選択 (保存の失敗と取り消しを含む)、リモートの一時ファイルと文言、一時ファイルの中身 (Shift_JIS、CRLF、BOM)、xmemo 自身で何も起きない、関連付けなし、対象外、無題、起動の失敗、一時ファイルを書けない、ファイルが消えている、未読み込みのタブ、メニューの文言と並び
 - 完了条件: `cargo test -p rmemo` が PASS。Markdown のプレビューの既存のテストは、対象外の文言のほかは変えずに通る
 
-### S5. 全件の確認  [ ] 未着手
+### S5. 全件の確認  [x] 完了
 - 担当: メイン / 依存: S4
 - `cargo fmt --all --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`
 - 完了条件: すべて通る
 
-### S6. レビュー  [ ] 未着手
+### S6. レビュー  [~] 実行中
 - 担当: メイン / 依存: S5
 - `/code-review` で `main` との差分を見て、指摘を直すか、採らない理由を記録する。直したら S5 をやり直す
 - 完了条件: 未対応の指摘が無い
@@ -141,6 +141,8 @@
   - `AssocIsDangerous` は `.html` `.eml` `.csv` `.ics` `.txt` では false なので、拒否に使える。`.py` `.rb` `.sh` `.application` `.search-ms` も false なので、自前の一覧も要る
   - この PC では `.csv` `.tsv` `.eml` が「なし」、`.txt` `.md` が xmemo 自身、`.html` `.ics` `.log` が「ほかのアプリ」。実際に開く動きとパッケージ版の中からの判定は S8 で見る
 - 2027-01-02 S3: memo-core の判定と API を実装。651 件 PASS。Windows の代替ストリームの表記 (`a.bat::$DATA` など) も対象外にした。Linux だけのコード (`xdg-mime`、実行の権限) はこの PC ではビルドできず、CI の ubuntu で確かめる。Linux の関連付けは実ファイルが要るので、リモートは一時ファイルを書いた後に調べる
+- 2027-01-02 S4: M-p の分岐、未保存の確認、項目名を実装。テストは `tests_preview.rs` (新規)、`tests_remote.rs`、`tests_menu.rs`。補った文言: 起動の失敗は `アプリを起動できません: <理由>`、消えたファイルは `開けません: <パス>: <理由>`、確認の見出しは `保存していない変更があります`。`保存して表示` の後は、保存の結果の文言を残す
+- 2027-01-02 S5: fmt と clippy は指摘なし。memo-core 651 件、rmemo 367 件が PASS (5 件 ignored)
 
 ## 改訂履歴
 

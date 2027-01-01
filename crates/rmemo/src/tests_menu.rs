@@ -161,7 +161,7 @@ fn menu_labels_match_original_order_and_keys() {
             "○ 全てのタグをHTML表示(危険)"
         ]
     );
-    assert_eq!(t(&m.lineno), ["✓ プレビューに行番号を付ける"]);
+    assert_eq!(t(&m.lineno), ["✓ 　Markdownに行番号をつける"]);
     assert_eq!(t(&m.view)[0], "　右端で折り返す");
     assert_eq!(
         t(&m.view)
@@ -170,7 +170,7 @@ fn menu_labels_match_original_order_and_keys() {
             .collect::<Vec<_>>()[1..],
         ["拡大", "縮小", "既定のサイズ", "フォント"]
     );
-    assert!(t(&m.preview)[0].starts_with("Markdown をプレビュー"));
+    assert!(t(&m.preview)[0].starts_with("ファイルのプレビュー"));
     assert_eq!(t(&m.help)[1], "xmemo について");
     assert!(t(&m.help)[0].starts_with("キー操作一覧"));
     // 画面の項目は build の結果と同じ
@@ -184,7 +184,7 @@ fn menu_labels_have_key_hints() {
     let l = titles(&f);
     assert!(l.contains(&"保存 (C-x C-s)".to_string()), "{l:?}");
     assert!(
-        l.contains(&"Markdown をプレビュー (M-p)".to_string()),
+        l.contains(&"ファイルのプレビュー (M-p)".to_string()),
         "{l:?}"
     );
     assert!(
@@ -201,18 +201,29 @@ fn menu_labels_have_key_hints() {
     }
 }
 
+// 入れ子のメニューの題は main.slint に直に書いてあり、画面なしでは取れないので、ソースで確かめる
+#[test]
+fn html_tag_submenu_title() {
+    let src = include_str!("../ui/main.slint");
+    let preview = src.find("for r in root.menu-preview").unwrap();
+    let title = src.find("title: \"　Markdown のHTMLタグ\";").unwrap();
+    let html = src.find("for r in root.menu-html").unwrap();
+    let lineno = src.find("for r in root.menu-lineno").unwrap();
+    assert!(preview < title && title < html && html < lineno);
+}
+
 #[test]
 fn preview_menu_label_order() {
     let f = setup();
     let l = titles(&f);
     let i = l
         .iter()
-        .position(|s| s.starts_with("Markdown をプレビュー"))
+        .position(|s| s.starts_with("ファイルのプレビュー"))
         .unwrap();
     assert_eq!(l[i + 1], "○ テキスト表示");
     assert!(
         l.iter()
-            .position(|s| s == "✓ プレビューに行番号を付ける")
+            .position(|s| s == "✓ 　Markdownに行番号をつける")
             .unwrap()
             > i
     );
@@ -325,7 +336,7 @@ fn every_menu_item_runs_its_command() {
             }
             "preview-markdown" => {
                 activate(&f, id);
-                assert!(f.echo().contains("Markdown のファイルではありません"));
+                assert_eq!(f.echo(), "関連付けられたアプリがありません");
             }
             "html:text" | "html:safe" | "html:raw" => {
                 activate(&f, id);
@@ -381,7 +392,7 @@ fn radio_and_check_marks_follow_state() {
     activate(&f, "html:raw");
     assert!(has(&f, "● 全てのタグをHTML表示(危険)") && has(&f, "○ 安全なタグのみHTML表示"));
     activate(&f, "preview-line-numbers");
-    assert!(has(&f, "　プレビューに行番号を付ける"));
+    assert!(has(&f, "　　Markdownに行番号をつける"));
     assert_eq!(session(&f).preview_html, HtmlMode::Raw);
     assert!(!session(&f).preview_line_numbers);
     activate(&f, "toggle-wrap");
@@ -681,21 +692,18 @@ fn preview_esc_p_and_menu() {
 fn preview_not_markdown() {
     let d = tempfile::tempdir().unwrap();
     let f = setup();
-    let p = d.path().join("a.txt");
+    let p = d.path().join("a.bat");
     fs::write(&p, "x").unwrap();
     f.run(|a| a.open_path(&p));
     f.alt("p");
     assert!(f.opened.borrow().is_empty());
-    assert_eq!(
-        f.echo(),
-        "Markdown のファイルではありません (.md / .markdown)"
-    );
+    assert_eq!(f.echo(), "この種類のファイルは開けません: .bat");
     // 無名のタブ
     let f2 = setup();
     f2.type_str("# untitled");
     f2.alt("p");
     assert!(f2.opened.borrow().is_empty());
-    assert!(f2.echo().contains("Markdown のファイルではありません"));
+    assert_eq!(f2.echo(), "関連付けられたアプリがありません");
     assert!(f2.app.borrow().preview_dir.is_none());
 }
 

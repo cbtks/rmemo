@@ -9,7 +9,7 @@
 
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak as RcWeak};
 use std::time::Instant;
 
@@ -18,7 +18,7 @@ use memo_core::instance::Server;
 use memo_core::keymap::{Key, KeyInput, Keymap, NamedKey, ResultKind, Scheme};
 use memo_core::keymap::{cancels_remote, normalize, should_swallow};
 use memo_core::layout::{Layout, Scroll};
-use memo_core::osdep::{self, Env, Os};
+use memo_core::osdep::{self, Association, Env, Os};
 use memo_core::selection;
 use memo_core::storage::{self, HtmlMode, Storage, ZOOM_MAX, ZOOM_MIN};
 use memo_core::theme::{Appearance, DARK, LIGHT, Palette, Rgb};
@@ -69,6 +69,12 @@ impl Default for Settings {
 /// URL をブラウザで開く関数 (本物は `osdep::open_url`)。
 pub type UrlOpener = Rc<dyn Fn(&str) -> std::io::Result<()>>;
 
+/// ファイルに関連付けられたアプリを調べる関数 (本物は `osdep::association`)。
+pub type AssociationProbe = Rc<dyn Fn(&Path) -> Association>;
+
+/// ファイルを関連付けられたアプリで開く関数 (本物は `osdep::open_associated`)。
+pub type FileOpener = Rc<dyn Fn(&Path) -> std::io::Result<()>>;
+
 /// `App` の外の世界との接点 (テストで差し替える)。
 pub struct Services {
     pub clipboard: Clipboard,
@@ -80,6 +86,10 @@ pub struct Services {
     pub env: Env,
     /// ブラウザで URL を開く (テストでは差し替える。実際には `osdep::open_url`)。
     pub open_url: UrlOpener,
+    /// 関連付けられたアプリを調べる (テストでは差し替える。実際には `osdep::association`)。
+    pub association: AssociationProbe,
+    /// 関連付けられたアプリで開く (テストでは差し替える。実際には `osdep::open_associated`)。
+    pub open_associated: FileOpener,
     /// 導入済みのフォントのファミリーの一覧 (テストでは差し替える)。
     pub fonts: Rc<dyn Fn() -> Vec<crate::fontdlg::FontEntry>>,
     /// リモートの接続の設定 (ワーカーのスレッドは、初めてリモートを使うときに作る)。
@@ -228,6 +238,8 @@ pub struct App {
     pub(crate) os: Os,
     pub(crate) env: Env,
     pub(crate) open_url: UrlOpener,
+    pub(crate) association: AssociationProbe,
+    pub(crate) open_associated: FileOpener,
     pub(crate) fonts: Rc<dyn Fn() -> Vec<crate::fontdlg::FontEntry>>,
     /// リモートの操作 (remote_ui.rs)。
     pub(crate) remote: crate::remote_ui::RemoteUi,
@@ -349,6 +361,8 @@ impl App {
             os: services.os,
             env: services.env,
             open_url: services.open_url,
+            association: services.association,
+            open_associated: services.open_associated,
             fonts: services.fonts,
             remote: crate::remote_ui::RemoteUi::new(services.remote),
             remote_last: None,

@@ -20,6 +20,7 @@ use memo_core::editor::AutosavePlan;
 use memo_core::instance::Request;
 use memo_core::keymap::Scheme;
 use memo_core::location::{DocPath, OpenTarget, RemoteLocation};
+use memo_core::osdep::{Association, Os};
 use memo_core::remote::testkit::{DeadPort, FileAttributes, PASSWORD, SftpEnv};
 use memo_core::remote::worker::{BUSY_MSG, BUSY_SAVE_MSG, CANCELLED_MSG, Job, JobCtx, JobResult};
 use memo_core::remote::{self, RemoteError, RemoteOptions, SecretKind};
@@ -1284,6 +1285,98 @@ fn preview_of_remote_markdown_works() {
     r.run(|a| a.cleanup_preview());
 }
 
+// リモートは確認を出さず、いまの本文 (未保存を含む) を一時ファイルで開く。サーバーには書かない
+#[test]
+fn preview_of_remote_file_opens_temp_copy() {
+    let r = R::key();
+    let id = r.opened("doc.csv", "a,b\r\n");
+    r.select(id);
+    for os in [Os::Windows, Os::Linux] {
+        r.run(|a| a.os = os);
+        r.set_text(id, &format!("{os:?},2\n"));
+        r.run(|a| a.cmd_preview());
+        assert_eq!(r.echo(), "一時ファイルを表示します");
+        let p = r.f.launched.borrow().last().unwrap().clone();
+        let dir = r.f.app.borrow().preview_dir.clone().unwrap();
+        assert_eq!(p.parent().unwrap(), dir);
+        assert!(p.extension().is_some_and(|e| e == "csv"), "{p:?}");
+        assert_eq!(
+            std::fs::read_to_string(&p).unwrap(),
+            format!("{os:?},2\r\n")
+        );
+    }
+    assert_eq!(r.f.launched.borrow().len(), 2);
+    // Windows は名前で先に調べる。Linux は書いた一時ファイルで調べる
+    let temp = r.f.launched.borrow()[1].clone();
+    assert_eq!(*r.f.probed.borrow(), vec![PathBuf::from("doc.csv"), temp]);
+    assert_eq!(r.f.dialogs.choose_count(), 0);
+    assert!(r.modified(id));
+    assert_eq!(std::fs::read(r.file("doc.csv")).unwrap(), b"a,b\r\n");
+    r.run(|a| a.cleanup_preview());
+}
+
+// 関連付けなしと xmemo 自身は開かない。Linux は、一時ファイルを書いた後の調べ直しで分かる
+#[test]
+fn preview_of_remote_file_without_other_app() {
+    let r = R::key();
+    let id = r.opened("doc.csv", "a\n");
+    r.select(id);
+    for os in [Os::Windows, Os::Linux] {
+        for (assoc, echo) in [
+            (Association::None, "関連付けられたアプリがありません"),
+            (Association::Own, "前の表示"),
+        ] {
+            r.f.assoc.set(assoc);
+            r.run(|a| {
+                a.os = os;
+                a.set_echo("前の表示");
+                a.cmd_preview();
+            });
+            assert_eq!(r.echo(), echo, "{os:?} {assoc:?}");
+            // Windows は一時ファイルを書く前に分かる
+            let wrote = r.f.app.borrow().preview_dir.is_some();
+            assert_eq!(wrote, os == Os::Linux, "{os:?} {assoc:?}");
+        }
+    }
+    // 名前では分からず、書いた後に分かったとき (Windows でも同じ流れ)
+    let n = Rc::new(std::cell::Cell::new(0));
+    let calls = n.clone();
+    r.run(|a| {
+        a.os = Os::Windows;
+        a.association = Rc::new(move |_| {
+            calls.set(calls.get() + 1);
+            if calls.get() == 1 {
+                Association::Unknown
+            } else {
+                Association::None
+            }
+        });
+        a.cmd_preview();
+    });
+    assert_eq!(n.get(), 2);
+    assert_eq!(r.echo(), "関連付けられたアプリがありません");
+    assert!(r.f.launched.borrow().is_empty());
+    r.run(|a| a.cleanup_preview());
+}
+
+#[test]
+fn preview_of_remote_blocked_file() {
+    let r = R::key();
+    for name in ["a.sh", "a.xyz"] {
+        let id = r.opened(name, "x\n");
+        r.select(id);
+        r.run(|a| {
+            a.os = Os::Windows;
+            a.env = a.env.clone().with("PATHEXT", ".EXE;.XYZ");
+            a.cmd_preview();
+        });
+        let ext = &name[1..];
+        assert_eq!(r.echo(), format!("この種類のファイルは開けません: {ext}"));
+    }
+    assert!(r.f.probed.borrow().is_empty() && r.f.launched.borrow().is_empty());
+    assert!(r.f.app.borrow().preview_dir.is_none());
+}
+
 // ---- 同じ場所の判定 (user の省略、host#22、別名) ----
 
 #[test]
@@ -2458,6 +2551,21 @@ fn preview_refused_on_unloaded_md_tab() {
     r.show_unloaded("a.md");
     r.run(|a| a.cmd_preview());
     assert_eq!(r.echo(), memo_core::editor::NOT_LOADED_USE_MSG);
+}
+
+// 未読み込みのタブは、対象外の拡張子でも、先に未読み込みと知らせる
+#[test]
+fn preview_refused_on_unloaded_other_tabs() {
+    let r = R::key();
+    for name in ["a.csv", "a.bat", "README"] {
+        r.show_unloaded(name);
+        r.run(|a| {
+            a.set_echo("");
+            a.cmd_preview();
+        });
+        assert_eq!(r.echo(), memo_core::editor::NOT_LOADED_USE_MSG, "{name}");
+    }
+    assert!(r.f.probed.borrow().is_empty() && r.f.launched.borrow().is_empty());
 }
 
 #[test]
