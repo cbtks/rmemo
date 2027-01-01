@@ -66,13 +66,13 @@
 - 確かめること: ストアアプリ (この PC の `.ics`) を「あり」、未登録を「なし」、xmemo 自身を「自身」と判定できるか。未登録で `OpenWith.exe` が返るなら「なし」と扱う
 - 完了条件: 使うフラグと判定の条件を進捗ログに書いた。判定できなければ、方式を利用者に相談する
 
-### S3. memo-core  [~] 実行中
+### S3. memo-core  [x] 完了
 - 担当: general-purpose / 依存: S2
 - 対象: `preview.rs` (判定、対象外の一覧、一時ファイル名)、`osdep.rs`、`Cargo.toml`、`keymap.rs:260` (説明を `ファイルのプレビュー` に変える)、README のキー表 2 か所 (一致を確かめるテストがあるので同時に直す)
 - テスト: 拡張子の判定 (対象外の全件、大文字、`a.html.bat`、`a.bat.`、拡張子なし、リモート)、実行の権限 (Linux)、xmemo 自身の判定、`xdg-mime` の出力の解釈、振り替えられたパスの変換
 - 完了条件: `cargo test -p memo-core` が PASS
 
-### S4. rmemo  [ ] 未着手
+### S4. rmemo  [~] 実行中
 - 担当: general-purpose / 依存: S3
 - 対象: `preview_ui.rs`、`app.rs`、`main.rs`、`menu.rs`、`ui/main.slint`、`tests.rs`、`tests_menu.rs`、`tests_remote.rs`
 - 項目名: `ファイルのプレビュー (M-p)`、`　Markdown のHTMLタグ`、`　Markdownに行番号をつける` (この前にチェックの印 `✓ ` か全角の空白が付く)
@@ -119,6 +119,7 @@
 
 - 一時ファイルをアプリ側で編集したときに、元のファイルやサーバーへ書き戻すこと: 変更の監視と衝突の扱いが要り、別の機能になる
 - 版を上げることと Store への提出: 出す時期を別に決める
+- `Env::from_process` が、Unicode でない環境変数があると panic する疑い (`std::env::vars()`): もとからあり、今回の変更と関わらない
 
 ## リスク
 
@@ -139,6 +140,7 @@
   4. EXECUTABLE がそのほかのエラー → 分からない (そのまま開く)
   - `AssocIsDangerous` は `.html` `.eml` `.csv` `.ics` `.txt` では false なので、拒否に使える。`.py` `.rb` `.sh` `.application` `.search-ms` も false なので、自前の一覧も要る
   - この PC では `.csv` `.tsv` `.eml` が「なし」、`.txt` `.md` が xmemo 自身、`.html` `.ics` `.log` が「ほかのアプリ」。実際に開く動きとパッケージ版の中からの判定は S8 で見る
+- 2027-01-02 S3: memo-core の判定と API を実装。651 件 PASS。Windows の代替ストリームの表記 (`a.bat::$DATA` など) も対象外にした。Linux だけのコード (`xdg-mime`、実行の権限) はこの PC ではビルドできず、CI の ubuntu で確かめる。Linux の関連付けは実ファイルが要るので、リモートは一時ファイルを書いた後に調べる
 
 ## 改訂履歴
 

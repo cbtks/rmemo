@@ -1,4 +1,4 @@
-//! OS ごとの違い (データの場所、既定のフォント、既定の改行、URL を開く)。
+//! OS ごとの違い (データの場所、既定のフォント、既定の改行、URL を開く、関連付けられたアプリ)。
 //!
 //! 元の Python 版 `memo/osdep.py` (windows ブランチ) の移植。
 //! OS と環境変数は引数で受け取れるので、どの OS でも両方の分岐をテストできる。
@@ -9,6 +9,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::location::DocPath;
+use crate::preview;
 use crate::textio::Newline;
 
 /// Ubuntu での既定のフォント。
@@ -280,6 +281,33 @@ pub fn is_redirected(os: Os, env: &Env, requested: &Path, actual: &Path) -> bool
     !inside(requested) && inside(actual)
 }
 
+/// 外部のアプリに渡すパス。パッケージ版で、ファイルが自分の `LocalCache` に振り替えられているときは
+/// (`is_redirected`)、外のアプリからも見える実在のパスを返す。そのほか (ファイルが無いときを含む) は、
+/// `path` のまま。
+pub fn external_path(os: Os, env: &Env, path: &Path) -> PathBuf {
+    match std::fs::canonicalize(path) {
+        Ok(actual) if is_redirected(os, env, &preview::abspath(path), &actual) => {
+            strip_verbatim(&actual)
+        }
+        _ => path.to_path_buf(),
+    }
+}
+
+/// `canonicalize` が付ける `\\?\` と `\\?\UNC\` を外す (受け取れないアプリがある)。ドライブ名が続かないもの
+/// (`\\?\Volume{...}` など) は、外すと別の意味になるので変えない。
+fn strip_verbatim(path: &Path) -> PathBuf {
+    let Some(rest) = path.to_str().and_then(|s| s.strip_prefix(r"\\?\")) else {
+        return path.to_path_buf();
+    };
+    match rest.as_bytes() {
+        [b'U' | b'u', b'N' | b'n', b'C' | b'c', b'\\', ..] => {
+            PathBuf::from(format!(r"\\{}", &rest[4..]))
+        }
+        [d, b':', b'\\', ..] if d.is_ascii_alphabetic() => PathBuf::from(rest),
+        _ => path.to_path_buf(),
+    }
+}
+
 /// 既定のフォント。
 pub fn default_font(os: Os) -> &'static str {
     match os {
@@ -355,6 +383,257 @@ pub fn default_newline_here() -> Newline {
 /// 起動だけして待たない。単体テストはしない (環境のブラウザを起動してしまうため)。
 pub fn open_url(url: &str) -> io::Result<()> {
     opener::open_browser(url).map_err(|e| io::Error::other(e.to_string()))
+}
+
+/// ファイルに関連付けられたアプリ。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Association {
+    /// 無い。
+    None,
+    /// xmemo 自身。
+    Own,
+    /// ほかのアプリ。
+    Other,
+    /// 調べられない。
+    Unknown,
+}
+
+/// 実環境で、`path` に関連付けられたアプリを調べる。アプリは起動しない。
+///
+/// - Windows: 拡張子だけで調べるので、`path` のファイルが無くてもよい。拡張子が無ければ None。
+/// - Linux: `xdg-mime` がファイルの中身も見るので、実在する通常のファイルが要る。リモートの文書や
+///   消えたファイルなど、`path` にファイルが無いときは Unknown を返す。一時ファイルを書いた後に、
+///   そのパスで調べ直す。`xdg-mime` を使えないときも Unknown。外部のコマンドを 2 回待つ。
+pub fn association(path: &Path) -> Association {
+    #[cfg(windows)]
+    return windows_association(path);
+    #[cfg(not(windows))]
+    return xdg_association(path);
+}
+
+/// 関連付けられたアプリで `path` を開く (Linux は `xdg-open`、Windows は ShellExecute の `open`)。
+/// `open_url` と違い、環境変数 `BROWSER` は見ない。起動だけして待たない。Linux では、関連付けが無くても
+/// 成功に見える。開いてよいかは確かめないので、先に `preview::preview_kind`、`is_dangerous`、`association` を見る。
+/// 単体テストはしない (環境のアプリを起動してしまうため)。
+pub fn open_associated(path: &Path) -> io::Result<()> {
+    opener::open(path).map_err(|e| io::Error::other(e.to_string()))
+}
+
+/// `path` を開くとプログラムが動くおそれがあると、OS がみなすか (`preview::BLOCKED_EXTENSIONS` の漏れへの備え)。
+///
+/// - Windows: 環境変数 `PATHEXT` の拡張子か、`AssocIsDangerous` が true の拡張子。名前だけで決めるので、
+///   ファイルが無くても、リモートのファイル名でもよい。
+/// - Linux: 実行の権限が付いた通常のファイル (リンクは先を見る)。ファイルが無ければ false。
+pub fn is_dangerous(os: Os, env: &Env, path: &Path) -> bool {
+    match os {
+        Os::Windows => {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            let pathext = pathext_extensions(env.get("PATHEXT").unwrap_or_default());
+            preview::extension_candidates(&name)
+                .any(|e| pathext.contains(&e) || assoc_is_dangerous(&e))
+        }
+        Os::Linux => is_executable_file(path),
+    }
+}
+
+/// `PATHEXT` (`.COM;.EXE;...`) の拡張子 (点なしの小文字)。
+fn pathext_extensions(value: &str) -> Vec<String> {
+    value
+        .split(';')
+        .map(|e| e.trim().trim_start_matches('.').to_lowercase())
+        .filter(|e| !e.is_empty())
+        .collect()
+}
+
+/// 実行の権限 (所有者、グループ、その他のどれか) が付いた通常のファイルか。
+#[cfg(unix)]
+fn is_executable_file(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
+
+/// 実行の権限は unix だけにある。
+#[cfg(not(unix))]
+fn is_executable_file(_path: &Path) -> bool {
+    false
+}
+
+/// Windows が危険とみなす拡張子 (点なし) か。
+#[cfg(windows)]
+fn assoc_is_dangerous(ext: &str) -> bool {
+    let ext = wide(&format!(".{ext}"));
+    // SAFETY: ext は NUL で終わる UTF-16 の文字列で、呼び出しの間は生きている。
+    unsafe { windows_sys::Win32::UI::Shell::AssocIsDangerous(ext.as_ptr()) != 0 }
+}
+
+/// `AssocIsDangerous` は Windows だけにある。
+#[cfg(not(windows))]
+fn assoc_is_dangerous(_ext: &str) -> bool {
+    false
+}
+
+/// NUL で終わる UTF-16 の文字列。
+#[cfg(windows)]
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain([0]).collect()
+}
+
+/// `AssocQueryStringW` の結果。失敗は HRESULT。
+#[cfg(any(windows, test))]
+type AssocResult = Result<String, i32>;
+
+/// 関連付けが無いときの HRESULT (`HRESULT_FROM_WIN32(ERROR_NO_ASSOCIATION)`)。
+#[cfg(any(windows, test))]
+const HR_NO_ASSOCIATION: i32 = 0x8007_0483_u32 as i32;
+
+/// `AssocQueryStringW` の結果から決める (#40 の S2 で測った順番)。
+/// ストアアプリには EXECUTABLE を返さないものがあるので、APPID と DELEGATEEXECUTE も見る。
+#[cfg(any(windows, test))]
+fn classify_windows(
+    app_id: &AssocResult,
+    executable: &AssocResult,
+    delegate_execute: &AssocResult,
+) -> Association {
+    let found = |r: &AssocResult| r.as_ref().is_ok_and(|s| !s.is_empty());
+    if app_id
+        .as_ref()
+        .is_ok_and(|id| id.to_lowercase().starts_with(OWN_FAMILY_PREFIX))
+    {
+        return Association::Own;
+    }
+    match executable {
+        Ok(exe) => {
+            let name = exe.rsplit(['\\', '/']).next().unwrap_or_default();
+            if name.eq_ignore_ascii_case("xmemo.exe") {
+                Association::Own
+            } else if name.eq_ignore_ascii_case("OpenWith.exe") {
+                // 「プログラムから開く」の画面。関連付けが無いときに返る
+                Association::None
+            } else {
+                Association::Other
+            }
+        }
+        Err(HR_NO_ASSOCIATION) if found(app_id) || found(delegate_execute) => Association::Other,
+        Err(HR_NO_ASSOCIATION) => Association::None,
+        Err(_) => Association::Unknown,
+    }
+}
+
+/// 拡張子に関連付けられたアプリを Windows に尋ねる。
+#[cfg(windows)]
+fn windows_association(path: &Path) -> Association {
+    use windows_sys::Win32::UI::Shell::{
+        ASSOCSTR_APPID, ASSOCSTR_DELEGATEEXECUTE, ASSOCSTR_EXECUTABLE,
+    };
+
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let Some(ext) = preview::dot_extension(&name) else {
+        return Association::None;
+    };
+    classify_windows(
+        &assoc_query(ASSOCSTR_APPID, &ext),
+        &assoc_query(ASSOCSTR_EXECUTABLE, &ext),
+        &assoc_query(ASSOCSTR_DELEGATEEXECUTE, &ext),
+    )
+}
+
+/// 拡張子 (点付き) の `open` の情報を 1 つ取る。フラグは 0 (`ASSOCF_INIT_IGNOREUNKNOWN` を付けると、
+/// 関連付けの無い `.tsv` でメモ帳が返る)。
+#[cfg(windows)]
+fn assoc_query(what: windows_sys::Win32::UI::Shell::ASSOCSTR, ext: &str) -> AssocResult {
+    use windows_sys::Win32::UI::Shell::{ASSOCF_NONE, AssocQueryStringW};
+
+    let (ext, verb) = (wide(ext), wide("open"));
+    let mut len = 0u32;
+    // SAFETY: ext と verb は NUL で終わる UTF-16 の文字列、len は有効な変数。出力が null なので、API は要る長さ
+    // だけを len に入れる。
+    let hr = unsafe {
+        AssocQueryStringW(
+            ASSOCF_NONE,
+            what,
+            ext.as_ptr(),
+            verb.as_ptr(),
+            std::ptr::null_mut(),
+            &mut len,
+        )
+    };
+    if hr < 0 {
+        return Err(hr);
+    }
+    let mut buf = vec![0u16; len as usize];
+    // SAFETY: buf は len 文字分 (終端の NUL を含む) の書き込める領域で、ほかは上と同じ。
+    let hr = unsafe {
+        AssocQueryStringW(
+            ASSOCF_NONE,
+            what,
+            ext.as_ptr(),
+            verb.as_ptr(),
+            buf.as_mut_ptr(),
+            &mut len,
+        )
+    };
+    if hr < 0 {
+        return Err(hr);
+    }
+    let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    Ok(String::from_utf16_lossy(&buf[..end]))
+}
+
+/// xmemo の `.desktop` のファイル名。
+#[cfg(any(not(windows), test))]
+const OWN_DESKTOP_FILE: &str = "io.github.cbtks.Rmemo.desktop";
+
+/// `xdg-mime query filetype` の出力から MIME の種類を取る (`text/html; charset=...` の後ろは除く)。
+/// 読み取れなければ None。
+#[cfg(any(not(windows), test))]
+fn parse_mime_type(output: &str) -> Option<&str> {
+    let mime = output.trim().lines().next()?.split(';').next()?.trim();
+    let (major, minor) = mime.split_once('/')?;
+    let valid = |s: &str| !s.is_empty() && !s.contains(char::is_whitespace);
+    (valid(major) && valid(minor)).then_some(mime)
+}
+
+/// `xdg-mime query default` の出力 (`.desktop` のファイル名。無ければ空) から決める。
+#[cfg(any(not(windows), test))]
+fn classify_desktop(output: &str) -> Association {
+    match output.trim().lines().next().unwrap_or_default().trim() {
+        "" => Association::None,
+        OWN_DESKTOP_FILE => Association::Own,
+        _ => Association::Other,
+    }
+}
+
+/// ファイルの種類と、その既定のアプリを `xdg-mime` に尋ねる。
+#[cfg(not(windows))]
+fn xdg_association(path: &Path) -> Association {
+    let path = preview::abspath(path);
+    if !path.is_file() {
+        return Association::Unknown;
+    }
+    let Some(filetype) = xdg_mime_query("filetype", path.as_os_str()) else {
+        return Association::Unknown;
+    };
+    let Some(mime) = parse_mime_type(&filetype) else {
+        return Association::Unknown;
+    };
+    match xdg_mime_query("default", mime.as_ref()) {
+        Some(desktop) => classify_desktop(&desktop),
+        None => Association::Unknown,
+    }
+}
+
+/// `xdg-mime query <what> <arg>` の標準出力。起動できないか、失敗したら None。
+#[cfg(not(windows))]
+fn xdg_mime_query(what: &str, arg: &std::ffi::OsStr) -> Option<String> {
+    let out = std::process::Command::new("xdg-mime")
+        .args(["query", what])
+        .arg(arg)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
 #[cfg(test)]
@@ -777,5 +1056,288 @@ mod tests {
         let actual = format!(r"\\?\UNC\srv\share\Local\Packages\{FAMILY}\LocalCache\Local\a.txt");
         let asked = Path::new(r"\\srv\share\Local\a.txt");
         assert!(is_redirected(WIN, &env, asked, Path::new(&actual)));
+    }
+
+    // ---- 関連付け ----
+
+    #[test]
+    fn classify_windows_cases() {
+        use Association::{None, Other, Own, Unknown};
+        let ok = |s: &str| Ok(s.to_owned());
+        let no = || Err(HR_NO_ASSOCIATION);
+        // E_ACCESSDENIED
+        let denied = || Err(0x8007_0005_u32 as i32);
+        let own_id = "cbtks.xmemo_0123456789abc!cbtks.xmemo";
+        let clsid = "{4ED3A719-CEA8-4BD9-910D-E252F997AFC2}";
+        for (name, app_id, exe, delegate, want) in [
+            ("自身 (パッケージ版)", ok(own_id), no(), ok(clsid), Own),
+            ("自身 (ID が先)", ok(own_id), ok(r"C:\x\a.exe"), no(), Own),
+            (
+                "自身 (ID の大文字)",
+                ok(&own_id.to_uppercase()),
+                no(),
+                no(),
+                Own,
+            ),
+            ("自身 (exe)", no(), ok(r"C:\Apps\xmemo.exe"), no(), Own),
+            (
+                "自身 (exe の大文字)",
+                no(),
+                ok(r"C:\Apps\XMEMO.EXE"),
+                no(),
+                Own,
+            ),
+            (
+                "関連付けなしの画面",
+                no(),
+                ok(r"C:\Windows\System32\OpenWith.exe"),
+                no(),
+                None,
+            ),
+            ("ほかのアプリ", no(), ok(r"C:\Apps\chrome.exe"), no(), Other),
+            (
+                "名前が似たアプリ",
+                no(),
+                ok(r"C:\Apps\myxmemo.exe"),
+                no(),
+                Other,
+            ),
+            (
+                "フォルダーだけが xmemo.exe",
+                no(),
+                ok(r"C:\xmemo.exe\a.exe"),
+                no(),
+                Other,
+            ),
+            (
+                "ストアアプリ (ID)",
+                ok("cbtks.xmemox_0!App"),
+                no(),
+                no(),
+                Other,
+            ),
+            (
+                "ストアアプリ (DelegateExecute)",
+                no(),
+                no(),
+                ok(clsid),
+                Other,
+            ),
+            ("なし", no(), no(), no(), None),
+            (
+                "空の値は、取れなかったものとする",
+                ok(""),
+                no(),
+                ok(""),
+                None,
+            ),
+            ("ほかのエラー", no(), denied(), no(), Unknown),
+            (
+                "ほかのエラー (ID あり)",
+                ok("a_0!App"),
+                denied(),
+                ok(clsid),
+                Unknown,
+            ),
+            ("ID だけほかのエラー", denied(), no(), denied(), None),
+        ] {
+            assert_eq!(classify_windows(&app_id, &exe, &delegate), want, "{name}");
+        }
+    }
+
+    // 実際の API。どの PC でも変わらないものだけを見る
+    #[cfg(windows)]
+    #[test]
+    fn association_of_unregistered_extension() {
+        for name in [
+            "a.xmemo-no-such-ext",
+            "a.xmemo-no-such-ext. ",
+            "README",
+            ".bashrc",
+        ] {
+            let p = Path::new(r"C:\no-such-dir").join(name);
+            assert_eq!(association(&p), Association::None, "{name}");
+        }
+    }
+
+    #[test]
+    fn parse_mime_type_cases() {
+        for (output, want) in [
+            ("text/html\n", Some("text/html")),
+            ("text/html; charset=utf-8\n", Some("text/html")),
+            ("  message/rfc822  \r\n", Some("message/rfc822")),
+            ("\ntext/csv\nextra\n", Some("text/csv")),
+            ("application/vnd.ms-excel", Some("application/vnd.ms-excel")),
+            ("", None),
+            ("\n", None),
+            ("cannot open file\n", None),
+            ("cannot open `/tmp/a.html'\n", None),
+            ("text/\n", None),
+        ] {
+            assert_eq!(parse_mime_type(output), want, "{output:?}");
+        }
+    }
+
+    #[test]
+    fn classify_desktop_cases() {
+        for (output, want) in [
+            ("", Association::None),
+            ("\n", Association::None),
+            ("io.github.cbtks.Rmemo.desktop\n", Association::Own),
+            ("firefox_firefox.desktop\n", Association::Other),
+            ("x.io.github.cbtks.Rmemo.desktop\n", Association::Other),
+        ] {
+            assert_eq!(classify_desktop(output), want, "{output:?}");
+        }
+    }
+
+    // 実ファイルが無ければ、xdg-mime を呼ばずに Unknown
+    #[cfg(not(windows))]
+    #[test]
+    fn association_of_missing_file_is_unknown() {
+        let t = tempfile::tempdir().unwrap();
+        for p in [t.path().join("a.html"), t.path().to_path_buf()] {
+            assert_eq!(association(&p), Association::Unknown, "{p:?}");
+        }
+    }
+
+    #[test]
+    fn pathext_extensions_cases() {
+        assert_eq!(
+            pathext_extensions(".COM;.EXE; .Py ;;PYW;."),
+            ["com", "exe", "py", "pyw"]
+        );
+        assert!(pathext_extensions("").is_empty());
+    }
+
+    #[test]
+    fn is_dangerous_by_pathext() {
+        let env = Env::new("/h").with("PATHEXT", ".COM;.FOO");
+        for (name, want) in [
+            ("a.foo", true),
+            ("a.FOO", true),
+            ("a.html.foo", true),
+            ("a.foo.", true),
+            ("a.foo ", true),
+            ("a.foo::$DATA", true),
+            ("a.foo:x.html", true),
+            ("a.html", false),
+            ("a.foo.html", false),
+            ("foo", false),
+        ] {
+            let p = Path::new("/no-such-dir").join(name);
+            assert_eq!(is_dangerous(WIN, &env, &p), want, "{name:?}");
+            // Linux では PATHEXT を見ない
+            assert!(!is_dangerous(LIN, &env, &p), "{name:?}");
+        }
+        // PATHEXT が無い
+        assert!(!is_dangerous(WIN, &Env::new("/h"), Path::new("/x/a.foo")));
+    }
+
+    // 実際の API。PATHEXT が無くても、OS が危険とみなす拡張子は分かる
+    #[cfg(windows)]
+    #[test]
+    fn is_dangerous_by_windows() {
+        let env = Env::new("/h");
+        for (name, want) in [("a.bat", true), ("a.BAT. ", true), ("a.html", false)] {
+            let p = Path::new(r"C:\no-such-dir").join(name);
+            assert_eq!(is_dangerous(WIN, &env, &p), want, "{name:?}");
+        }
+    }
+
+    // 実環境の PATHEXT が Env に入る
+    #[cfg(windows)]
+    #[test]
+    fn process_env_has_pathext() {
+        let env = Env::from_process();
+        let exts = pathext_extensions(env.get("PATHEXT").unwrap_or_default());
+        assert!(exts.contains(&"exe".to_owned()), "{exts:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn is_dangerous_by_permission() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = tempfile::tempdir().unwrap();
+        let env = Env::new("/h");
+        let file = t.path().join("a.html");
+        std::fs::write(&file, "x").unwrap();
+        let link = t.path().join("link.html");
+        std::os::unix::fs::symlink(&file, &link).unwrap();
+        for (mode, want) in [
+            (0o644, false),
+            (0o744, true),
+            (0o654, true),
+            (0o645, true),
+            (0o755, true),
+        ] {
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(mode)).unwrap();
+            assert_eq!(is_dangerous(LIN, &env, &file), want, "{mode:o}");
+            assert_eq!(is_dangerous(LIN, &env, &link), want, "リンク {mode:o}");
+        }
+        // フォルダーと、無いファイル
+        assert!(!is_dangerous(LIN, &env, t.path()));
+        assert!(!is_dangerous(LIN, &env, &t.path().join("gone")));
+    }
+
+    // ---- 外部のアプリに渡すパス ----
+
+    #[test]
+    fn strip_verbatim_cases() {
+        for (path, want) in [
+            (r"\\?\C:\a\b.html", r"C:\a\b.html"),
+            (r"\\?\UNC\srv\share\b.html", r"\\srv\share\b.html"),
+            (r"\\?\unc\srv\share\b.html", r"\\srv\share\b.html"),
+            (r"C:\a\b.html", r"C:\a\b.html"),
+            (r"\\srv\share\b.html", r"\\srv\share\b.html"),
+            (r"\\?\Volume{0}\b.html", r"\\?\Volume{0}\b.html"),
+            (r"\\?\あ", r"\\?\あ"),
+            ("/a/b.html", "/a/b.html"),
+        ] {
+            let got = strip_verbatim(Path::new(path));
+            assert_eq!(got.to_str(), Some(want), "{path}");
+        }
+    }
+
+    /// ディレクトリへのリンク (Windows はジャンクション。管理者の権限は要らない)。
+    fn link_dir(target: &Path, link: &Path) {
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(target, link).unwrap();
+        #[cfg(windows)]
+        {
+            let made = std::process::Command::new("cmd")
+                .args(["/C", "mklink", "/J"])
+                .arg(link)
+                .arg(target)
+                .output()
+                .unwrap();
+            assert!(made.status.success(), "{made:?}");
+        }
+    }
+
+    // 振り替えの代わりに、LocalCache の中へのリンクを使う
+    #[test]
+    fn external_path_returns_redirected_place() {
+        let t = tempfile::tempdir().unwrap();
+        // 一時ディレクトリは短い名前やリンクを含むことがあるので、解いた形にする
+        let base = strip_verbatim(&std::fs::canonicalize(t.path()).unwrap());
+        let cache = base.join("Packages").join(FAMILY).join("LocalCache");
+        let real = cache.join("Roaming");
+        std::fs::create_dir_all(&real).unwrap();
+        std::fs::write(real.join("a.html"), "x").unwrap();
+        let asked_dir = base.join("Roaming");
+        link_dir(&real, &asked_dir);
+        let asked = asked_dir.join("a.html");
+
+        let plain = home(Path::new("/h")).with("LOCALAPPDATA", base.to_str().unwrap());
+        let env = plain.clone().with_package_family(FAMILY);
+        assert_eq!(external_path(WIN, &env, &asked), real.join("a.html"));
+        // 初めから LocalCache の中、ファイルが無い、パッケージ版でない、Linux は、頼んだパスのまま
+        let own = real.join("a.html");
+        assert_eq!(external_path(WIN, &env, &own), own);
+        let gone = asked_dir.join("gone.html");
+        assert_eq!(external_path(WIN, &env, &gone), gone);
+        assert_eq!(external_path(WIN, &plain, &asked), asked);
+        assert_eq!(external_path(LIN, &env, &asked), asked);
     }
 }

@@ -169,7 +169,7 @@ Windows 風には待ちのキーは無く、`C-x` は切り取り、`ESC` は中
 | C-SPC | set-mark | マークを設定 |
 | C-w | kill-region | リージョンを切り取り |
 | M-w | copy-region | リージョンをコピー |
-| M-p | preview-markdown | Markdown をプレビュー |
+| M-p | preview-markdown | ファイルのプレビュー |
 | C-y | yank | 貼り付け |
 | C-g | keyboard-quit | 中断 |
 | C-/ | undo | 元に戻す |
@@ -223,7 +223,7 @@ Windows 風には待ちのキーは無く、`C-x` は切り取り、`ESC` は中
 | C-+ | zoom-in | 拡大 |
 | C-- | zoom-out | 縮小 |
 | C-0 | zoom-reset | 既定のサイズ |
-| M-p | preview-markdown | Markdown をプレビュー |
+| M-p | preview-markdown | ファイルのプレビュー |
 
 補足:
 

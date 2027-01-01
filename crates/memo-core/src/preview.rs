@@ -7,6 +7,8 @@
 //!   (comrak に任せず、AST 上で HTML ノードを文字に変える)。
 //! - `javascript:` などの危険な URL のリンクとイメージは、リンク (画像) をやめて中身の文字だけにする。
 //! - ブラウザで開く処理は呼び出し側 (`osdep::open_url`)。ここは HTML の文字列とファイル名だけを作る。
+//! - Markdown 以外のファイルを、関連付けられたアプリで開いてよいかの判定 (`preview_kind`) もここに置く。
+//!   開く処理は `osdep` (`association`、`is_dangerous`、`open_associated`)。
 
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -400,6 +402,116 @@ pub fn is_markdown(path: &DocPath) -> bool {
     is_markdown_name(&path.file_name())
 }
 
+/// 関連付けられたアプリで開かない拡張子 (小文字)。テキスト形式で、開くとプログラムが動くか、設定が変わるもの。
+/// バイナリ形式 (exe など) は、xmemo が文書として開かないので載せない。
+/// 漏れは `osdep::is_dangerous` で補う。
+pub const BLOCKED_EXTENSIONS: &[&str] = &[
+    // スクリプト
+    "bat",
+    "cmd",
+    "ps1",
+    "psm1",
+    "psd1",
+    "vbs",
+    "vbe",
+    "js",
+    "jse",
+    "mjs",
+    "cjs",
+    "wsf",
+    "wsh",
+    "wsc",
+    "hta",
+    "py",
+    "pyw",
+    "pyz",
+    "rb",
+    "pl",
+    "php",
+    "lua",
+    "tcl",
+    "ahk",
+    "sh",
+    "bash",
+    "zsh",
+    "fish",
+    "csh",
+    "ksh",
+    "run",
+    // 設定、ショートカット、インストールの定義
+    "reg",
+    "inf",
+    "url",
+    "scf",
+    "msc",
+    "application",
+    "appinstaller",
+    "settingcontent-ms",
+    "library-ms",
+    "search-ms",
+    "desktop",
+];
+
+/// M-p で開くときの、ファイルの種類。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PreviewKind {
+    /// HTML にして、既定のブラウザで開く。
+    Markdown,
+    /// 関連付けられたアプリで開く (開く前に `osdep::is_dangerous` と `osdep::association` でも確かめる)。
+    Associated,
+    /// 開かない。値は表示用の拡張子 (点付きの小文字。例: `.bat`)。
+    Blocked(String),
+    /// 拡張子が無い (`.bashrc` のような、点で始まるだけの名前を含む)。
+    NoExtension,
+}
+
+/// ファイル名の中の拡張子の候補 (点なし、書かれたままの大文字小文字)。
+///
+/// Windows は末尾の点と空白を無視し、`a.bat::$DATA` や `a.bat:x` を代替ストリームとして扱うので、
+/// `:` で区切った部分ごとに、末尾の点と空白を除いて調べる。リモートの名前もあるので、OS では分けない。
+fn raw_extensions(name: &str) -> impl Iterator<Item = &str> {
+    name.split(':').enumerate().filter_map(|(i, part)| {
+        let part = part.trim_end_matches(|c: char| c == '.' || c.is_whitespace());
+        let (stem, ext) = part.rsplit_once('.')?;
+        // 点で始まるだけの名前は拡張子なし。ストリームの名前では、Windows が拡張子とみなすので除かない
+        (i > 0 || !stem.is_empty()).then_some(ext)
+    })
+}
+
+/// ファイル名の中の拡張子の候補の全部 (点なしの小文字)。危険の判定では、1 つでも当てはまれば開かない。
+pub(crate) fn extension_candidates(name: &str) -> impl Iterator<Item = String> {
+    raw_extensions(name).map(str::to_lowercase)
+}
+
+/// 関連付けを調べる拡張子 (点付きの小文字。例: `.html`)。末尾の点と空白、代替ストリームの表記は除く。
+/// 無ければ None。文言に出す拡張子にも使える。
+pub fn dot_extension(name: &str) -> Option<String> {
+    raw_extensions(name)
+        .last()
+        .map(|e| format!(".{}", e.to_lowercase()))
+}
+
+/// ファイル名から種類を決める。大文字小文字は区別せず、末尾の点と空白は除いて比べる。
+/// `is_markdown_name` が true の名前は、常に Markdown (`a.md.` のような名前も、ここでは Markdown)。
+pub fn preview_kind_name(name: &str) -> PreviewKind {
+    if is_markdown_name(name) {
+        return PreviewKind::Markdown;
+    }
+    if let Some(e) = extension_candidates(name).find(|e| BLOCKED_EXTENSIONS.contains(&e.as_str())) {
+        return PreviewKind::Blocked(format!(".{e}"));
+    }
+    match dot_extension(name).as_deref() {
+        Some(".md" | ".markdown") => PreviewKind::Markdown,
+        Some(_) => PreviewKind::Associated,
+        None => PreviewKind::NoExtension,
+    }
+}
+
+/// 文書の場所の種類 (ローカルもリモートも、ファイル名で見る)。
+pub fn preview_kind(path: &DocPath) -> PreviewKind {
+    preview_kind_name(&path.file_name())
+}
+
 /// `render_html` に渡す元の場所。ローカルはそのパス。リモートは `tmpdir` の下の同名のファイルとして扱う
 /// (相対パスの画像は表示できない。元の版と同じ制限)。
 pub fn render_source(tmpdir: &Path, path: &DocPath) -> PathBuf {
@@ -427,6 +539,25 @@ pub fn mermaid_src(os: Os, env: &Env) -> String {
 /// プレビューの HTML を書く一時ファイル名: `{tmpdir}/{stem}-{sha1(場所)[:8]}.html`。
 /// ローカルは絶対パス、リモートは `/ssh:...` の文字列を hash にする (別のホストの同名のファイルが衝突しない)。
 pub fn preview_file(tmpdir: &Path, source: &DocPath) -> PathBuf {
+    let (stem, hex) = temp_name_parts(source);
+    tmpdir.join(format!("{stem}-{hex}.html"))
+}
+
+/// 関連付けられたアプリに渡す一時ファイル名: `{tmpdir}/{stem}-{sha1(場所)[:8]}.{元の拡張子}`。
+/// 作り方は `preview_file` と同じ。拡張子の末尾の点と空白、代替ストリームの表記は除く (無ければ付けない)。
+/// リモートの名前は Windows で使えない文字を含むことがあるので、`_` に変える (`:` が残ると、
+/// 代替ストリームに書いてしまう)。パスを作るだけで、書き込みは呼び出し側が行う。
+pub fn associated_file(tmpdir: &Path, source: &DocPath) -> PathBuf {
+    let (stem, hex) = temp_name_parts(source);
+    let name = match raw_extensions(&source.file_name()).last() {
+        Some(ext) => format!("{stem}-{hex}.{ext}"),
+        None => format!("{stem}-{hex}"),
+    };
+    tmpdir.join(name.replace(|c: char| c.is_control() || r#"<>:"/\|?*"#.contains(c), "_"))
+}
+
+/// 一時ファイル名の部品: 元の名前から拡張子を除いたものと、場所の sha1 の先頭 8 文字。
+fn temp_name_parts(source: &DocPath) -> (String, String) {
     let (key, stem) = match source {
         DocPath::Local(p) => {
             let p = abspath(p);
@@ -446,7 +577,7 @@ pub fn preview_file(tmpdir: &Path, source: &DocPath) -> PathBuf {
     };
     let digest = Sha1::digest(key.as_bytes());
     let hex: String = digest.iter().take(4).map(|b| format!("{b:02x}")).collect();
-    tmpdir.join(format!("{stem}-{hex}.html"))
+    (stem, hex)
 }
 
 /// `secrets.token_urlsafe(16)` 相当 (16 バイトの乱数の base64url、パディング無し)。
@@ -1127,6 +1258,156 @@ mod tests {
             assert!(!is_markdown(&DocPath::parse(p).unwrap()), "{p}");
         }
         assert!(is_markdown_name("x.MD") && !is_markdown_name("md"));
+    }
+
+    fn blocked(ext: &str) -> PreviewKind {
+        PreviewKind::Blocked(ext.to_owned())
+    }
+
+    // 対象外の全件。大文字、末尾の点と空白、代替ストリームの表記、リモートでも同じ
+    #[test]
+    fn preview_kind_blocks_every_listed_extension() {
+        // 計画 (docs/issue/40/PLANS.md) の「対象外の一覧」
+        let want = "bat cmd ps1 psm1 psd1 vbs vbe js jse mjs cjs wsf wsh wsc hta py pyw pyz rb pl php \
+                    lua tcl ahk sh bash zsh fish csh ksh run \
+                    reg inf url scf msc application appinstaller settingcontent-ms library-ms \
+                    search-ms desktop";
+        assert_eq!(
+            BLOCKED_EXTENSIONS,
+            want.split_whitespace().collect::<Vec<_>>()
+        );
+        for e in BLOCKED_EXTENSIONS {
+            let want = blocked(&format!(".{e}"));
+            let upper = e.to_uppercase();
+            for name in [
+                format!("a.{e}"),
+                format!("a.{upper}"),
+                format!("a.html.{e}"),
+                format!("a.{e}."),
+                format!("a.{e} "),
+                format!("a.{e} . ."),
+                format!("a.{e}::$DATA"),
+                format!("a.{e}:x"),
+                format!("a.{e}:x.html"),
+                format!("a.{e} :x.html:$DATA"),
+                format!("a.html:x.{e}"),
+                format!("a.html:.{e}"),
+            ] {
+                assert_eq!(preview_kind_name(&name), want, "{name:?}");
+                let remote = DocPath::parse(&format!("/ssh:h:/x/{name}")).unwrap();
+                assert_eq!(preview_kind(&remote), want, "{remote:?}");
+            }
+            let local = DocPath::Local(Path::new("/x").join(format!("a.{e}")));
+            assert_eq!(preview_kind(&local), want, "{local:?}");
+        }
+    }
+
+    #[test]
+    fn preview_kind_cases() {
+        use PreviewKind::{Associated, Markdown, NoExtension};
+        for (name, want) in [
+            ("a.md", Markdown),
+            ("A.MARKDOWN", Markdown),
+            ("a.bat.md", Markdown),
+            ("a.md.", Markdown),
+            ("a.md ", Markdown),
+            ("a.html", Associated),
+            ("a.HTML", Associated),
+            ("a.bat.html", Associated),
+            ("a.html.", Associated),
+            ("a.html::$DATA", Associated),
+            ("12:30.html", Associated),
+            ("a.eml", Associated),
+            ("a.ics", Associated),
+            ("a.csv", Associated),
+            ("a.tsv", Associated),
+            ("a.txt", Associated),
+            (".bashrc.txt", Associated),
+            // 一覧の拡張子を含むだけ
+            ("a.batx", Associated),
+            ("a.json", Associated),
+            ("README", NoExtension),
+            ("bat", NoExtension),
+            (".bashrc", NoExtension),
+            (".bat", NoExtension),
+            ("a.", NoExtension),
+            ("a. ", NoExtension),
+            ("...", NoExtension),
+            ("12:30", NoExtension),
+            ("", NoExtension),
+        ] {
+            assert_eq!(preview_kind_name(name), want, "{name:?}");
+        }
+        // フォルダー名の拡張子は見ない
+        for (p, want) in [
+            ("/ssh:h:/x.bat/README", NoExtension),
+            ("/ssh:h:/x.bat/a.csv", Associated),
+            ("/ssh:h:/x/a.md", Markdown),
+            ("/ssh:h:/", NoExtension),
+            ("/x.bat/README", NoExtension),
+        ] {
+            assert_eq!(preview_kind(&DocPath::parse(p).unwrap()), want, "{p}");
+        }
+    }
+
+    #[test]
+    fn dot_extension_is_normalized() {
+        for (name, want) in [
+            ("a.HTML", Some(".html")),
+            ("a.html. ", Some(".html")),
+            ("a.html::$DATA", Some(".html")),
+            ("a.html:x.txt", Some(".txt")),
+            ("a.tar.gz", Some(".gz")),
+            ("README", None),
+            (".bashrc", None),
+        ] {
+            assert_eq!(dot_extension(name).as_deref(), want, "{name:?}");
+        }
+    }
+
+    // 一時ファイルは、プレビューの HTML と同じ名前で、拡張子だけが元のまま
+    #[test]
+    fn associated_file_keeps_extension() {
+        let dir = Path::new("/t");
+        for (path, ext) in [
+            ("/x/予定 表.ics", ".ics"),
+            ("/x/a.CSV", ".CSV"),
+            ("/x/a.tar.gz", ".gz"),
+            ("/x/README", ""),
+            ("/ssh:h:/x/a.html", ".html"),
+        ] {
+            let p = DocPath::parse(path).unwrap();
+            let html = preview_file(dir, &p);
+            let want = html.to_str().unwrap().strip_suffix(".html").unwrap();
+            assert_eq!(
+                associated_file(dir, &p),
+                PathBuf::from(format!("{want}{ext}")),
+                "{path}"
+            );
+        }
+        // 別のホストの同名のファイルは衝突しない
+        let [a, b] = ["/ssh:h1:/x/a.csv", "/ssh:h2:/x/a.csv"]
+            .map(|p| associated_file(dir, &DocPath::parse(p).unwrap()));
+        assert_ne!(a, b);
+    }
+
+    // リモートの名前の、Windows で使えない文字と末尾の点は残さない
+    #[test]
+    fn associated_file_is_valid_on_windows() {
+        for (name, head, tail) in [
+            ("12:30.html", "12_30-", ".html"),
+            ("a?b*.csv", "a_b_-", ".csv"),
+            ("a.html.", "a.html-", ".html"),
+            ("a.html::$DATA", "a-", ".html"),
+            ("a.h|ml", "a-", ".h_ml"),
+        ] {
+            let p = DocPath::parse(&format!("/ssh:h:/x/{name}")).unwrap();
+            let f = associated_file(Path::new("/t"), &p);
+            assert_eq!(f.parent(), Some(Path::new("/t")), "{name}");
+            let f = f.file_name().unwrap().to_str().unwrap();
+            assert!(f.starts_with(head) && f.ends_with(tail), "{name}: {f}");
+            assert!(!f.contains([':', '?', '*', '|']), "{name}: {f}");
+        }
     }
 
     // test_basic_elements (markdown-it の <s> は comrak では <del>)

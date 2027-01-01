@@ -257,7 +257,7 @@ pub const COMMAND_LABELS: &[(&str, &str)] = &[
     ("delete-char", "1 文字削除"),
     ("delete-backward-char", "直前の 1 文字を削除"),
     ("insert-tab", "TAB を入力"),
-    ("preview-markdown", "Markdown をプレビュー"),
+    ("preview-markdown", "ファイルのプレビュー"),
 ];
 
 /// ヘルプのマウスの節。
