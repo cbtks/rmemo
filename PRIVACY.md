@@ -2,14 +2,14 @@
 
 [English](#privacy-policy-of-xmemo)
 
-最終更新: 2026-12-24
+最終更新: 2027-01-02
 
 xmemo は、マルチタブのテキストエディタです (リポジトリの名前は rmemo)。このポリシーは、Windows 版 (Microsoft Store 版を含む) と Ubuntu 版に当てはまります。
 
 ## 要約
 
 - 作者は、xmemo を通じて利用者の情報を集めません。利用状況の送信、広告、アカウントの登録はありません。作者のサーバーもありません。
-- xmemo の通信は、利用者が指定した SSH の接続先 (リモートのファイルを開く、保存する) だけです。このほか、Markdown をプレビューしたときに、ブラウザが外部と通信することがあります (下の「Markdown のプレビューとブラウザ」)。
+- xmemo の通信は、利用者が指定した SSH の接続先 (リモートのファイルを開く、保存する) だけです。このほか、ファイルをプレビューしたときに、開いたブラウザやアプリが外部と通信することがあります (下の「Markdown のプレビューとブラウザ」と「外部のアプリに渡すもの」)。
 - 名前を付けていないタブの内容 (無名メモ) と、開いていたタブなどの状態は、利用者のコンピューターの中にだけ保存します。
 - SSH のパスワードと鍵のパスフレーズは、保存しません。
 
@@ -40,7 +40,9 @@ Markdown のプレビューは、手元で HTML に変換して、既定のブ�
 
 ## 外部のアプリに渡すもの
 
-- プレビューでは、作った HTML のファイルの場所を既定のブラウザに渡します。
+- Markdown のプレビューでは、作った HTML のファイルの場所を既定のブラウザに渡します。
+- Markdown 以外のファイルのプレビューでは、関連付けられたアプリに、元のファイルか、いまの本文を書いた一時ファイルの場所を渡します。一時ファイルを使うのは、リモートのファイルのときと、保存していない変更があって「一時ファイルを表示」を選んだときです。
+- 開いたアプリは xmemo の管理の外で動き、ファイルの内容によっては外部と通信することがあります (HTML の中のスクリプトや外部の画像など)。そのアプリでの扱いは、アプリの提供元の方針によります。
 - マウスで選んだ文字、切り取りやコピーをした文字は、OS のクリップボードに入れます。
 
 ## 手元に残るもの
@@ -52,7 +54,7 @@ Markdown のプレビューは、手元で HTML に変換して、既定のブ�
 | 無名メモ (`memo-*.txt`) | 名前を付けていないタブの本文。内容を変えたときと終了時に、自動で保存します |
 | `session.json` | 開いているタブ (ファイルのパス。リモートのファイルは接続先のユーザー名とホスト名を含む場所)、カーソルの位置、ウィンドウの大きさと位置、ディスプレイの構成 (それぞれの左上の座標と解像度。保存した位置を戻してよいかの判定に使う)、表示とキーの設定、ファイルのダイアログで最後に使ったフォルダーと接続先 |
 | `error.log` | 起動の失敗、プログラムの異常 (パニック)、リモートの操作の記録 (接続先のホスト名、接続や認証の失敗、読み込みと保存のバイト数など)。ファイルのパス (ユーザー名を含むことがあります) が入ることがあります。パスワードとパスフレーズを書く処理はありません。ファイルの中身と入力した文字も書きませんが、環境変数 `RMEMO_DEBUG=1` のときだけは、押したキーと入力した文字を書きます (パスワードとパスフレーズの入力中は、文字の代わりに `<secret>` と書きます)。200 KB を超えると縮めます |
-| プレビューの HTML | 文書の内容を含みます。一時的な場所に作り、xmemo の終了時に消します |
+| プレビューの一時ファイル (Markdown から作った HTML と、関連付けられたアプリに渡す一時ファイル) | 文書の内容を含みます。リモートのファイルの内容も含みます。一時的な場所に作り、xmemo の終了時に消します。ただし、アプリが開いたままだと、消せずに残ることがあります |
 | `~/.ssh/known_hosts` | 利用者が確認して記録した SSH の接続先の、ホスト名とホスト鍵 |
 
 `error.log` は自動では送信されません。不具合の報告に添えるときは、知られたくない内容が無いかを先に確かめてください。
@@ -78,14 +80,14 @@ Microsoft Store からの入手と更新、Windows の診断データは、[Micr
 
 [日本語](#xmemo-のプライバシー-ポリシー)
 
-Last updated: 2026-12-24
+Last updated: 2027-01-02
 
 xmemo is a multi-tab text editor (its repository is named rmemo). This policy applies to the Windows version (including the Microsoft Store version) and the Ubuntu version.
 
 ## Summary
 
 - The author does not collect any information about you through xmemo. There is no usage reporting, no advertising, and no account. The author does not run any server for xmemo.
-- xmemo uses the network only to connect to the SSH hosts that you specify (to open and save remote files). In addition, when you preview a Markdown document, your browser may contact external servers (see "Markdown preview and the browser").
+- xmemo uses the network only to connect to the SSH hosts that you specify (to open and save remote files). In addition, when you preview a file, the browser or app that opens it may contact external servers (see "Markdown preview and the browser" and "What is passed to other apps").
 - The contents of unnamed tabs (unnamed memos) and the state of your tabs are stored only on your computer.
 - SSH passwords and key passphrases are not saved.
 
@@ -116,7 +118,9 @@ In these cases, the server receives information such as your IP address and the 
 
 ## What is passed to other apps
 
-- For a preview, xmemo passes the location of the generated HTML file to your default browser.
+- For a Markdown preview, xmemo passes the location of the generated HTML file to your default browser.
+- For a preview of any other file, xmemo passes to the associated app the location of either the original file or a temporary file that contains the current text. A temporary file is used for remote files, and when there are unsaved changes and you choose "一時ファイルを表示" (show a temporary file).
+- The app that opens the file runs outside the control of xmemo, and it may contact external servers depending on the contents of the file (for example, scripts or external images in HTML). How the app handles the file is up to its provider.
 - Text that you select with the mouse, cut, or copy is put on the system clipboard.
 
 ## What is stored on your computer
@@ -128,7 +132,7 @@ The following are stored only on your computer. They are not encrypted. The loca
 | Unnamed memos (`memo-*.txt`) | The text of unnamed tabs. They are saved automatically when you change them and when you quit |
 | `session.json` | Open tabs (file paths; for remote files, locations that include the user name and host name), cursor positions, the window size and position, the display layout (the top-left coordinates and resolution of each display, used to decide whether to restore the saved position), display and key settings, and the last folder and host used in the file dialog |
 | `error.log` | Records of startup failures, program faults (panics), and remote operations (host names, connection and authentication failures, the number of bytes read and saved, and so on). It may contain file paths (which may include your user name). xmemo has no code that writes passwords or passphrases. File contents and the text you type are not written either, except that when the environment variable `RMEMO_DEBUG=1` is set, the keys you press and the text you type are written (while you are entering a password or passphrase, `<secret>` is written instead of the text). The file is shortened when it exceeds 200 KB |
-| Preview HTML | Contains the contents of the document. It is created in a temporary location and deleted when you quit xmemo |
+| Temporary preview files (HTML generated from Markdown, and temporary files passed to associated apps) | Contain the contents of the document, including the contents of remote files. They are created in a temporary location and deleted when you quit xmemo. However, a file may remain if an app still has it open |
 | `~/.ssh/known_hosts` | Host names and host keys of the SSH hosts that you confirmed and recorded |
 
 `error.log` is never sent automatically. Before you attach it to a bug report, check that it contains nothing you want to keep private.
