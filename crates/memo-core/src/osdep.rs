@@ -403,7 +403,8 @@ pub enum Association {
 /// - Windows: 拡張子だけで調べるので、`path` のファイルが無くてもよい。拡張子が無ければ None。
 /// - Linux: `xdg-mime` がファイルの中身も見るので、実在する通常のファイルが要る。リモートの文書や
 ///   消えたファイルなど、`path` にファイルが無いときは Unknown を返す。一時ファイルを書いた後に、
-///   そのパスで調べ直す。`xdg-mime` を使えないときも Unknown。外部のコマンドを 2 回待つ。
+///   そのパスで調べ直す。`xdg-mime` を使えないときと、
+///   `XDG_MIME_TIMEOUT` までに答えないときも Unknown。外部のコマンドを 2 回待つ。
 pub fn association(path: &Path) -> Association {
     #[cfg(windows)]
     return windows_association(path);
@@ -622,15 +623,23 @@ fn xdg_association(path: &Path) -> Association {
     }
 }
 
-/// `xdg-mime query <what> <arg>` の標準出力。起動できないか、失敗したら None。
+/// `xdg-mime` の 1 回の答えを待つ時間 (画面のスレッドで待つので、止まり続けないようにする)。
+#[cfg(not(windows))]
+const XDG_MIME_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// `xdg-mime query <what> <arg>` の標準出力。起動できない、失敗した、時間内に答えないときは None。
+/// 時間切れのときは、待つスレッドを残して先へ進む (コマンドが終われば、スレッドも終わる)。
 #[cfg(not(windows))]
 fn xdg_mime_query(what: &str, arg: &std::ffi::OsStr) -> Option<String> {
-    let out = std::process::Command::new("xdg-mime")
-        .args(["query", what])
+    let mut cmd = std::process::Command::new("xdg-mime");
+    cmd.args(["query", what])
         .arg(arg)
-        .stdin(std::process::Stdio::null())
-        .output()
-        .ok()?;
+        .stdin(std::process::Stdio::null());
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(cmd.output());
+    });
+    let out = rx.recv_timeout(XDG_MIME_TIMEOUT).ok()?.ok()?;
     out.status
         .success()
         .then(|| String::from_utf8_lossy(&out.stdout).into_owned())

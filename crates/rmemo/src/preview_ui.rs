@@ -18,13 +18,25 @@ use memo_core::preview::{
     PreviewKind, RenderOptions, associated_file, dot_extension, mermaid_src, path_to_file_uri,
     preview_file, preview_kind, render_html, render_source,
 };
-use memo_core::textio::encode_document;
+use memo_core::textio::{REPLACEMENT, count_unencodable, encode_document};
 
 use crate::app::App;
 use crate::fileops::os_msg;
 
 /// 関連付けられたアプリが無いとき (無題のタブと、拡張子の無いファイルも同じ)。
 const NO_ASSOCIATION_MSG: &str = "関連付けられたアプリがありません";
+
+/// 実行の権限が付いたファイルを開かないとき (Linux)。拡張子のせいではないので、理由を分けて伝える。
+const EXECUTABLE_MSG: &str = "実行の権限が付いているファイルは開けません";
+
+/// 一時ファイルを開くときのエコー。`replaced` は、文書の文字コードで表せずに置き換えた文字の数。
+fn temp_message(replaced: usize) -> String {
+    let shown = "一時ファイルを表示します";
+    if replaced == 0 {
+        return shown.to_owned();
+    }
+    format!("{shown} (Shift_JIS で表せない文字 {replaced} 個を {REPLACEMENT} に置き換えました)")
+}
 
 /// 開かない種類のファイルのエコー。`ext` は点付きの拡張子。
 fn blocked_message(ext: &str) -> String {
@@ -127,7 +139,10 @@ impl App {
         let assoc = match &target {
             Some(t) => {
                 if osdep::is_dangerous(self.os, &self.env, t) {
-                    self.set_echo(blocked_message(&dot_extension(&name).unwrap_or_default()));
+                    self.set_echo(match self.os {
+                        Os::Windows => blocked_message(&dot_extension(&name).unwrap_or_default()),
+                        Os::Linux => EXECUTABLE_MSG.to_owned(),
+                    });
                     return;
                 }
                 (self.association)(t)
@@ -213,6 +228,7 @@ impl App {
     fn open_temp_copy(&mut self, id: u64, path: &DocPath, assoc: Association) {
         let Some(idx) = self.index_of(id) else { return };
         let ed = &self.tabs[idx].ed;
+        let replaced = count_unencodable(ed.text(), ed.encoding);
         let data = encode_document(ed.text(), ed.newline, ed.bom, ed.encoding);
         let out = match self.ensure_preview_dir().and_then(|d| {
             let out = associated_file(&d, path);
@@ -230,7 +246,7 @@ impl App {
                 return;
             }
         }
-        self.set_echo("一時ファイルを表示します");
+        self.set_echo(temp_message(replaced));
         self.launch_associated(&out);
     }
 

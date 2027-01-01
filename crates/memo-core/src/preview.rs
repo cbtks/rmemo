@@ -421,16 +421,20 @@ pub const BLOCKED_EXTENSIONS: &[&str] = &[
     "wsf",
     "wsh",
     "wsc",
+    "wsb",
     "hta",
     "py",
     "pyw",
     "pyz",
     "rb",
+    "rbw",
     "pl",
     "php",
     "lua",
     "tcl",
     "ahk",
+    "ah2",
+    "au3",
     "sh",
     "bash",
     "zsh",
@@ -446,6 +450,7 @@ pub const BLOCKED_EXTENSIONS: &[&str] = &[
     "msc",
     "application",
     "appinstaller",
+    "jnlp",
     "settingcontent-ms",
     "library-ms",
     "search-ms",
@@ -1268,9 +1273,9 @@ mod tests {
     #[test]
     fn preview_kind_blocks_every_listed_extension() {
         // 計画 (docs/issue/40/PLANS.md) の「対象外の一覧」
-        let want = "bat cmd ps1 psm1 psd1 vbs vbe js jse mjs cjs wsf wsh wsc hta py pyw pyz rb pl php \
-                    lua tcl ahk sh bash zsh fish csh ksh run \
-                    reg inf url scf msc application appinstaller settingcontent-ms library-ms \
+        let want = "bat cmd ps1 psm1 psd1 vbs vbe js jse mjs cjs wsf wsh wsc wsb hta py pyw pyz rb rbw pl php \
+                    lua tcl ahk ah2 au3 sh bash zsh fish csh ksh run \
+                    reg inf url scf msc application appinstaller jnlp settingcontent-ms library-ms \
                     search-ms desktop";
         assert_eq!(
             BLOCKED_EXTENSIONS,

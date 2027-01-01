@@ -177,7 +177,7 @@ fn executable_file_is_blocked() {
     let p = open(&f, d.path(), "a.csv", "x\n");
     fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
     f.alt("p");
-    assert_eq!(f.echo(), "この種類のファイルは開けません: .csv");
+    assert_eq!(f.echo(), "実行の権限が付いているファイルは開けません");
     assert!(launched(&f).is_empty());
 }
 
@@ -376,6 +376,51 @@ fn temp_file_keeps_encoding_newline_and_bom() {
         let t = launched(&f).last().unwrap().clone();
         assert_eq!(fs::read(t).unwrap(), want, "{name}");
     }
+}
+
+#[test]
+fn temp_file_reports_replaced_chars() {
+    let d = tmp();
+    let f = setup();
+    // Shift_JIS の「あ」
+    let p = open(&f, d.path(), "a.csv", b"\x82\xa0\n");
+    append(&f, "😀\n");
+    f.dialogs.answer_choose(&[TEMP]);
+    f.alt("p");
+    assert_eq!(
+        f.echo(),
+        "一時ファイルを表示します (Shift_JIS で表せない文字 1 個を ＿ に置き換えました)"
+    );
+    assert_eq!(launched(&f), [temp_of(&f, &p)]);
+}
+
+// 掴まれていて消せないファイルがあっても、ほかの一時ファイルは消す
+#[cfg(windows)]
+#[test]
+fn cleanup_continues_past_locked_file() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let d = tmp();
+    let f = setup();
+    let mut temps = Vec::new();
+    for name in ["a.csv", "b.csv", "c.csv"] {
+        let p = open(&f, d.path(), name, "x\n");
+        append(&f, "y\n");
+        f.dialogs.answer_choose(&[TEMP]);
+        f.alt("p");
+        temps.push(temp_of(&f, &p));
+    }
+    // 共有を許さずに開く
+    let lock = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(&temps[0])
+        .unwrap();
+    let dir = f.app.borrow().preview_dir.clone().unwrap();
+    f.run(|a| a.cleanup_preview());
+    assert!(dir.is_dir());
+    assert!(!temps[1].exists() && !temps[2].exists());
+    drop(lock);
+    fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
