@@ -75,11 +75,17 @@ pub fn append_to(path: &Path, line: &str) -> std::io::Result<()> {
 
 /// 標準エラー出力 (あれば) とログファイルへ書く。
 pub fn write(text: &str) {
+    let line = write_stderr(text);
+    let _ = append_to(&log_path(), &line);
+}
+
+/// 標準エラー出力 (あれば) にだけ書く。書いた行 (時刻付き) を返す。
+pub fn write_stderr(text: &str) -> String {
     let stamp = chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
     let line = format_lines(&stamp, text);
     // 標準エラー出力が無い (Windows の GUI アプリ) ときの書き込みの失敗は無視する
     let _ = std::io::stderr().write_all(line.as_bytes());
-    let _ = append_to(&log_path(), &line);
+    line
 }
 
 /// パニックを記録するようにする (呼び出し元へは戻さず、プロセスの終了は標準の動きに任せる)。

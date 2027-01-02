@@ -62,17 +62,17 @@
 - テスト 3: テストの実行ファイルを子プロセスで起動し (`instance.rs` の `RMEMO_TEST_ROLE` と同じ流儀)、正しくない変数を渡しても `from_process` が panic せず、ほかの変数を読める
 - 完了条件: テスト 3 が修正前のコードでは失敗し、修正後は通る。`cargo test -p memo-core osdep` が PASS
 
-### S3. rmemo  [~] 実行中
+### S3. rmemo  [x] 完了
 - 担当: general-purpose / 依存: S2
 - 対象: `ui/subwindows.slint`、`ui/main.slint` (窓の公開)、`main.rs`、`errlog.rs`、文面を作る関数とテスト
 - 完了条件: 文面 (1 つ、複数)、[OK]・Enter・Esc・× で終わることのテストを足し、`cargo test -p rmemo` が PASS
 
-### S4. 全件の確認  [ ] 未着手
+### S4. 全件の確認  [x] 完了
 - 担当: メイン / 依存: S3
 - `cargo fmt --all --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test -p memo-core --features testkit`、`cargo test -p rmemo`
 - 完了条件: すべて通る
 
-### S5. レビュー  [ ] 未着手
+### S5. レビュー  [~] 実行中
 - 担当: メイン / 依存: S4
 - `/code-review` で `main` との差分を見て、指摘を直すか、採らない理由を記録する。直したら S4 をやり直す
 - 完了条件: 未対応の指摘が無い
@@ -118,6 +118,8 @@
 
 - 2027-01-02 S1: ブランチを作り、計画をコミット
 - 2027-01-02 S2: `unicode_vars` と `invalid_vars` を実装。子プロセスのテストは、修正前のコードで失敗し、修正後に通る。`cargo test -p memo-core osdep` は 41 件 PASS。unix 側のテストは、この PC ではビルドできないので CI の ubuntu で確かめる
+- 2027-01-02 S3: `startup_error.rs` と `StartupErrorWindow` を実装。調べる場所は、panic の記録 (`error.log`) を登録するより前の `main` の先頭にした。長い値は 200 文字に縮めて示す。ダイアログを出せないときは、標準エラー出力にだけ書いて終了コード 1 で終わる
+- 2027-01-02 S4: fmt と clippy は指摘なし。memo-core 657 件、rmemo 374 件が PASS (5 件 ignored)
 
 ## 改訂履歴
 
