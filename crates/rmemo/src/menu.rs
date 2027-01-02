@@ -62,7 +62,7 @@ pub struct MenuModel {
     pub preview: Vec<Entry>,
     /// 表示 → Markdown のHTMLタグ (題は `main.slint`。プレビューの下に見えるよう、全角の空白で字下げする)
     pub html: Vec<Entry>,
-    /// 表示の、最後 (Markdownに行番号をつける。同じく字下げする)
+    /// 表示の、最後 (Markdownに行番号をつける。チェックの印か、印の無いときの全角の空白が、字下げを兼ねる)
     pub lineno: Vec<Entry>,
     pub help: Vec<Entry>,
 }
@@ -170,7 +170,7 @@ pub fn build(st: MenuState) -> MenuModel {
         .collect(),
         lineno: vec![check(
             st.line_numbers,
-            "　Markdownに行番号をつける",
+            "Markdownに行番号をつける",
             id::PREVIEW_LINE_NUMBERS,
         )],
         help: vec![

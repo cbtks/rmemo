@@ -161,7 +161,7 @@ fn menu_labels_match_original_order_and_keys() {
             "○ 全てのタグをHTML表示(危険)"
         ]
     );
-    assert_eq!(t(&m.lineno), ["✓ 　Markdownに行番号をつける"]);
+    assert_eq!(t(&m.lineno), ["✓ Markdownに行番号をつける"]);
     assert_eq!(t(&m.view)[0], "　右端で折り返す");
     assert_eq!(
         t(&m.view)
@@ -223,7 +223,7 @@ fn preview_menu_label_order() {
     assert_eq!(l[i + 1], "○ テキスト表示");
     assert!(
         l.iter()
-            .position(|s| s == "✓ 　Markdownに行番号をつける")
+            .position(|s| s == "✓ Markdownに行番号をつける")
             .unwrap()
             > i
     );
@@ -392,7 +392,7 @@ fn radio_and_check_marks_follow_state() {
     activate(&f, "html:raw");
     assert!(has(&f, "● 全てのタグをHTML表示(危険)") && has(&f, "○ 安全なタグのみHTML表示"));
     activate(&f, "preview-line-numbers");
-    assert!(has(&f, "　　Markdownに行番号をつける"));
+    assert!(has(&f, "　Markdownに行番号をつける"));
     assert_eq!(session(&f).preview_html, HtmlMode::Raw);
     assert!(!session(&f).preview_line_numbers);
     activate(&f, "toggle-wrap");
