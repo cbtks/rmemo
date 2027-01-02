@@ -1,11 +1,11 @@
 //! `i-slint-backend-testing` (ウィンドウを開かないバックエンド) で、キーとマウスの操作を確かめる。
 //! クリップボードは実際のものに触れず、メモリ上のものを使う。
 
-use std::cell::RefCell;
-use std::path::Path;
+use std::cell::{Cell, RefCell};
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use memo_core::osdep::{Env, Os};
+use memo_core::osdep::{Association, Env, Os};
 use memo_core::remote::RemoteOptions;
 use memo_core::storage::Storage;
 use slint::platform::{Key, WindowEvent};
@@ -25,6 +25,12 @@ pub(crate) struct Fixture {
     pub(crate) dialogs: Rc<FakeDialogs>,
     /// `open_url` に渡された URL (本物のブラウザは起動しない)。
     pub(crate) opened: Rc<RefCell<Vec<String>>>,
+    /// `open_associated` に渡されたパス (本物のアプリは起動しない)。
+    pub(crate) launched: Rc<RefCell<Vec<PathBuf>>>,
+    /// `association` に渡されたパス。
+    pub(crate) probed: Rc<RefCell<Vec<PathBuf>>>,
+    /// `association` が返す答え。初めは「ほかのアプリ」(本物の関連付けは見ない)。
+    pub(crate) assoc: Rc<Cell<Association>>,
     /// `Services::end_state` が返す状態。初めは「ふつうの窓で、位置は取れない」(画面なしの窓と同じ)。
     pub(crate) end_state: Rc<RefCell<EndState>>,
     /// 一時のデータの場所 (`RMEMO_DIR` に当たる)。`setup()` が作ったものだけ消える。
@@ -63,6 +69,9 @@ pub(crate) fn setup_with(
     ui.window().set_size(LogicalSize::new(800.0, 600.0));
     let fake = FakeDialogs::new();
     let opened = Rc::new(RefCell::new(Vec::<String>::new()));
+    let launched = Rc::new(RefCell::new(Vec::<PathBuf>::new()));
+    let probed = Rc::new(RefCell::new(Vec::<PathBuf>::new()));
+    let assoc = Rc::new(Cell::new(Association::Other));
     let dialogs = dialogs(&ui);
     let end_state = Rc::new(RefCell::new(EndState::Normal(None)));
     let services = Services {
@@ -75,6 +84,20 @@ pub(crate) fn setup_with(
             let opened = opened.clone();
             Rc::new(move |u| {
                 opened.borrow_mut().push(u.to_string());
+                Ok(())
+            })
+        },
+        association: {
+            let (probed, assoc) = (probed.clone(), assoc.clone());
+            Rc::new(move |p| {
+                probed.borrow_mut().push(p.to_path_buf());
+                assoc.get()
+            })
+        },
+        open_associated: {
+            let launched = launched.clone();
+            Rc::new(move |p| {
+                launched.borrow_mut().push(p.to_path_buf());
                 Ok(())
             })
         },
@@ -104,6 +127,9 @@ pub(crate) fn setup_with(
         app,
         dialogs: fake,
         opened,
+        launched,
+        probed,
+        assoc,
         end_state,
         _tmp: None,
         data: data.to_path_buf(),

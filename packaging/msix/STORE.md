@@ -36,7 +36,7 @@ xmemo は、マルチタブのテキストエディタです。AI との対話�
 
 タブを切り替えて、複数のテキストと Markdown を同時に開いて編集できます。名前を付けずにメモを書くこともでき、名前を付けていないタブの内容は自動で保存され、次に起動したときにタブとして戻ります。
 
-Markdown は、Mermaid の図を含めて、既定のブラウザでプレビューできます。プレビューにも、元の文書の行番号が付きます。
+Markdown は、Mermaid の図を含めて、既定のブラウザでプレビューできます。プレビューにも、元の文書の行番号が付きます。HTML、メール、CSV など、そのほかのファイルは、関連付けられたアプリで開けます。
 
 キー操作は Emacs 風 (既定) と Windows 風を、メニューで切り替えられます。メニューの各項目には、対応するキーを併記しています。
 
@@ -45,6 +45,7 @@ Markdown は、Mermaid の図を含めて、既定のブラウザでプレビュ
 ・名前を付けていないメモの自動保存と復元
 ・行番号、インクリメンタルサーチ、置換、右端での折り返し、拡大と縮小、フォントの選択
 ・Markdown (Mermaid の図を含む) のブラウザでのプレビュー
+・HTML、メール、CSV などのファイルを、関連付けられたアプリで表示
 ・マウスで選んだ文字をクリップボードにコピー、右クリックで貼り付け
 ・文字コードは UTF-8 と Shift_JIS (CP932)。改行は CRLF と LF
 ・SSH のサーバーのファイルを SFTP で開いて保存 (鍵、ssh-agent、パスワード、ProxyJump に対応)。コマンドラインからも開けます
@@ -54,6 +55,7 @@ Markdown は、Mermaid の図を含めて、既定のブラウザでプレビュ
 ・画面の言語は日本語だけです。
 ・アンインストールすると、名前を付けていないタブの内容 (無名メモ) と設定も消えます。残したいメモは、先に「名前を付けて保存」で、ドキュメントなどのフォルダーに保存してください。
 ・Mermaid の図や外部の画像を含む Markdown をプレビューすると、ブラウザが外部から読み込むことがあります。
+・スクリプトなど、開くとプログラムが動くおそれのある種類のファイルは、関連付けられたアプリで開けません。
 ・AppData フォルダーの直下などにファイルを保存すると、Windows がそのファイルをこのアプリ専用の場所に振り替えることがあります。そのときはステータスバーでお知らせします。
 
 オープンソース (MIT License) です。利用状況の送信や広告はありません。
@@ -73,6 +75,7 @@ Markdown は、Mermaid の図を含めて、既定のブラウザでプレビュ
 - タブで複数のテキストと Markdown を同時に編集
 - 名前を付けずに書いたメモを自動で保存し、次の起動で復元
 - Markdown をブラウザでプレビュー (行番号、Mermaid の図に対応)
+- HTML、メール、CSV などのファイルを、関連付けられたアプリで表示
 - Emacs 風と Windows 風のキー操作を切り替え
 - 行番号、インクリメンタルサーチ、置換
 - UTF-8 と Shift_JIS (CP932) に対応
@@ -121,7 +124,7 @@ xmemo is a multi-tab text editor. It is designed for writing short-lived text, s
 
 Switch between tabs to open and edit several text and Markdown documents at once. You can also write memos without giving them a file name. The contents of unnamed tabs are saved automatically and come back as tabs the next time you start xmemo.
 
-Markdown documents, including Mermaid diagrams, can be previewed in your default browser. The preview shows the line numbers of the original document.
+Markdown documents, including Mermaid diagrams, can be previewed in your default browser. The preview shows the line numbers of the original document. Other files, such as HTML, email, and CSV files, can be opened in their associated apps.
 
 Key bindings can be switched between Emacs-style (the default) and Windows-style from the menu. Each menu item shows its key.
 
@@ -130,6 +133,7 @@ Main features
 - Automatic saving and restoring of unnamed memos
 - Line numbers, incremental search, replace, word wrap, zoom, and font selection
 - Markdown preview in your browser, including Mermaid diagrams
+- Open HTML, email, CSV, and other files in their associated apps
 - Copy by selecting with the mouse, and paste with a right click
 - UTF-8 and Shift_JIS (CP932) encodings, CRLF and LF line endings
 - Open and save files on SSH servers over SFTP (keys, ssh-agent, passwords, and ProxyJump). You can also open them from the command line
@@ -139,6 +143,7 @@ Please note
 - The user interface is in Japanese only.
 - Uninstalling xmemo also removes the contents of unnamed tabs (unnamed memos) and the settings. Save any memos you want to keep with a name, in a folder such as Documents, before uninstalling.
 - When you preview Markdown that contains Mermaid diagrams or external images, your browser may load them from external servers.
+- Scripts and other types of files that could run a program when opened cannot be opened in their associated apps.
 - If you save a file directly in the AppData folder, Windows may redirect the file to a location private to this app. xmemo tells you in the status bar when this happens.
 
 xmemo is open source (MIT License). It has no usage reporting and no advertising.
@@ -158,6 +163,7 @@ xmemo is open source (MIT License). It has no usage reporting and no advertising
 - Edit several text and Markdown documents at once in tabs
 - Saves memos written without a file name automatically and restores them at the next start
 - Preview Markdown in your browser, with line numbers and Mermaid diagrams
+- Open HTML, email, CSV, and other files in their associated apps
 - Switch between Emacs-style and Windows-style key bindings
 - Line numbers, incremental search, and replace
 - UTF-8 and Shift_JIS (CP932) encodings
@@ -193,7 +199,7 @@ xmemo is open source (MIT License). It has no usage reporting and no advertising
 ```
 xmemo は、Win32 のデスクトップ アプリ (Rust 製) を MSIX にしたテキストエディタです。次のために runFullTrust を使います。
 1. 利用者がアプリのファイルのダイアログで選んだ、任意の場所のファイルを読み書きする。名前を付けていないメモを、アプリのデータの場所に自動で保存する。
-2. Markdown のプレビューとして、手元で作った HTML ファイルを既定のブラウザで開く。
+2. Markdown のプレビューとして、手元で作った HTML ファイルを既定のブラウザで開く。そのほかのファイルは、利用者が操作したときに、関連付けられたアプリで開く (スクリプトなど、プログラムが動くおそれのある種類は開かない)。
 3. 利用者の ~/.ssh の設定、鍵、known_hosts を読み、OpenSSH の ssh-agent (名前付きパイプ) を使って、利用者が指定したサーバーに SSH (SFTP) で接続する。利用者が承認したときだけ known_hosts に追記する。
 4. 二重起動を防ぐために、名前付きパイプで、動いている xmemo に開くファイルを渡し、その窓を前面に出す。
 管理者権限は要求しません。サービスやドライバーは入れません。
@@ -204,7 +210,7 @@ xmemo は、Win32 のデスクトップ アプリ (Rust 製) を MSIX にした�
 ```
 xmemo is a Win32 desktop text editor (written in Rust) packaged as MSIX. It needs runFullTrust to:
 1. Read and write files in any location that the user chooses in the app's file dialog, and automatically save unnamed memos in the app's data folder.
-2. Open a locally generated HTML file in the default browser to preview Markdown.
+2. Open a locally generated HTML file in the default browser to preview Markdown, and open other files in their associated apps when the user asks for it (scripts and other types that could run a program are not opened).
 3. Read the user's SSH settings, keys, and known_hosts in ~/.ssh, use the OpenSSH agent (named pipe), and connect over SSH (SFTP) to servers that the user specifies. It appends to known_hosts only when the user approves.
 4. Prevent multiple instances: pass the files to open to the running xmemo over a named pipe, and bring its window to the front.
 The app does not request administrator rights and does not install any services or drivers.
@@ -228,7 +234,7 @@ B. Markdown preview (the diagram needs an Internet connection)
      ```mermaid
      graph TD; A-->B
      ```
-2. Menu "表示" (View) > "Markdown をプレビュー" (Preview Markdown). The document opens in the default browser. The Mermaid diagram script is loaded from cdn.jsdelivr.net. Without an Internet connection, the source text of the diagram is shown instead. This is expected.
+2. Menu "表示" (View) > "ファイルのプレビュー" (Preview file). The document opens in the default browser. The Mermaid diagram script is loaded from cdn.jsdelivr.net. Without an Internet connection, the source text of the diagram is shown instead. This is expected.
 
 C. Opening files from File Explorer
 Right-click a .txt or .md file > "Open with" > xmemo. The file opens in a tab. If xmemo is already running, the file opens as a new tab in the running window. xmemo does not change the default app.

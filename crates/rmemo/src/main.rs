@@ -36,6 +36,8 @@ mod tests_menu;
 #[cfg(test)]
 mod tests_perf;
 #[cfg(test)]
+mod tests_preview;
+#[cfg(test)]
 mod tests_remote;
 #[cfg(test)]
 mod tests_search;
@@ -95,6 +97,8 @@ fn run() -> Result<(), slint::PlatformError> {
         os: Os::current(),
         env: Env::from_process(),
         open_url: std::rc::Rc::new(memo_core::osdep::open_url),
+        association: std::rc::Rc::new(memo_core::osdep::association),
+        open_associated: std::rc::Rc::new(memo_core::osdep::open_associated),
         fonts: std::rc::Rc::new(fontdlg::system_fonts),
         remote: memo_core::remote::RemoteOptions::from_process(),
         end_state: std::rc::Rc::new(placement::end_state),

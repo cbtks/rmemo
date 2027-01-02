@@ -432,7 +432,7 @@ fn redirected_message_keeps_save_details() {
 }
 
 /// `link` を `dir` に向ける。Windows は、権限の要らないジャンクションを使う。
-fn link_dir(dir: &Path, link: &Path) {
+pub(crate) fn link_dir(dir: &Path, link: &Path) {
     #[cfg(unix)]
     std::os::unix::fs::symlink(dir, link).unwrap();
     #[cfg(windows)]

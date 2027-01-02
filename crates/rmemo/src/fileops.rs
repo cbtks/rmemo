@@ -795,6 +795,10 @@ impl App {
     /// プレビューの一時ディレクトリを消す (S14 が `preview_dir` に入れる)。
     pub(crate) fn cleanup_preview(&mut self) {
         if let Some(d) = self.preview_dir.take() {
+            // 開いているアプリが掴んでいて消せないものがあっても、残りは消す (中はファイルだけ)
+            for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+                remove_quiet(&e.path());
+            }
             let _ = std::fs::remove_dir_all(d);
         }
     }

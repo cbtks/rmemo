@@ -58,11 +58,11 @@ pub struct MenuModel {
     pub view: Vec<Entry>,
     /// 表示 → 外観
     pub appearance: Vec<Entry>,
-    /// 表示の、外観と HTML タグの間 (Markdown をプレビュー)
+    /// 表示の、外観と HTML タグの間 (ファイルのプレビュー)
     pub preview: Vec<Entry>,
-    /// 表示 → プレビューの HTML タグ
+    /// 表示 → Markdown のHTMLタグ (題は `main.slint`。プレビューの下に見えるよう、全角の空白で字下げする)
     pub html: Vec<Entry>,
-    /// 表示の、最後 (プレビューに行番号を付ける)
+    /// 表示の、最後 (Markdownに行番号をつける。チェックの印か、印の無いときの全角の空白が、字下げを兼ねる)
     pub lineno: Vec<Entry>,
     pub help: Vec<Entry>,
 }
@@ -159,7 +159,7 @@ pub fn build(st: MenuState) -> MenuModel {
         .into_iter()
         .map(|(a, label, v)| radio(a == st.appearance, label, format!("{}{v}", id::APPEARANCE)))
         .collect(),
-        preview: vec![cmd(s, "Markdown をプレビュー", "preview-markdown")],
+        preview: vec![cmd(s, "ファイルのプレビュー", "preview-markdown")],
         html: [
             (HtmlMode::Text, "テキスト表示"),
             (HtmlMode::Safe, "安全なタグのみHTML表示"),
@@ -170,7 +170,7 @@ pub fn build(st: MenuState) -> MenuModel {
         .collect(),
         lineno: vec![check(
             st.line_numbers,
-            "プレビューに行番号を付ける",
+            "Markdownに行番号をつける",
             id::PREVIEW_LINE_NUMBERS,
         )],
         help: vec![
