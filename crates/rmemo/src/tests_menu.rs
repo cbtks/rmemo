@@ -808,6 +808,19 @@ fn preview_dir_removed_on_quit() {
     assert!(!dir.exists());
 }
 
+// 終了の処理を通らないテストでも、一時フォルダーに残さない (#45)
+#[test]
+fn preview_dir_removed_when_fixture_is_dropped() {
+    let d = tempfile::tempdir().unwrap();
+    let f = setup();
+    open_md(&f, d.path(), "doc.md", "# a\n");
+    f.cmd("preview-markdown");
+    let dir = f.app.borrow().preview_dir.clone().unwrap();
+    assert!(dir.is_dir());
+    drop(f);
+    assert!(!dir.exists());
+}
+
 // パッケージ (MSIX) 版は、自分のデータの場所の下 (無ければ作る) に置く
 #[test]
 fn preview_dir_of_package_is_in_local_cache() {

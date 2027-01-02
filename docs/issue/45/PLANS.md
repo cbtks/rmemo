@@ -30,13 +30,13 @@
 - 最新の `main` からブランチを作り、`docs/issue/45/PLANS.md` をコミットする
 - 完了条件: 作業ブランチ上で `git status` がクリーン
 
-### S2. 修正とテスト  [~] 実行中
+### S2. 修正とテスト  [x] 完了
 - 担当: メイン (数行なので、サブエージェントには出さない) / 依存: S1
 - `crates/rmemo/src/tests.rs`: `impl Drop for Fixture` を足す
 - `crates/rmemo/src/tests_menu.rs`: `preview_dir_removed_on_quit` の近くに、終了せずに `Fixture` を捨ててもフォルダーが消えるテストを足す
 - 完了条件: 足したテストが、`Drop` の無いコードでは失敗し、あると通る
 
-### S3. 全件の確認  [ ] 未着手
+### S3. 全件の確認  [~] 実行中
 - 担当: メイン / 依存: S2
 - `cargo fmt --all --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test -p memo-core --features testkit`、`cargo test -p rmemo`
 - `cargo test -p rmemo` の前後で `rmemo-preview-*` の一覧を取って比べる
@@ -73,6 +73,7 @@
 ## 進捗ログ
 
 - 2027-01-02 S1: ブランチを作り、計画をコミット
+- 2027-01-02 S2: `Fixture` の `Drop` とテスト 1 件を追加。足したテストは、`Drop` の無いコードで失敗し、あると通る
 
 ## 改訂履歴
 
