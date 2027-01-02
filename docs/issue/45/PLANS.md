@@ -1,6 +1,6 @@
 # issue #45: テストのたびに、一時フォルダーに rmemo-preview-* が残る
 
-- 状態: 実行中 (承認: 2027-01-02)
+- 状態: 完了 (2027-01-02) (承認: 2027-01-02)
 - issue: https://github.com/cbtks/rmemo/issues/45
 - ブランチ: `feature/issue45-test-preview-cleanup`
 - 作成: 2027-01-02
@@ -47,13 +47,13 @@
 - `/code-review` で `main` との差分を見て、指摘を直すか、採らない理由を記録する。直したら S3 をやり直す
 - 完了条件: 未対応の指摘が無い
 
-### S5. PR  [~] 実行中
+### S5. PR  [x] 完了
 - 担当: メイン / 依存: S4
 - コミットは日本語で末尾に `(#45)`。PR の本文は 概要 / 変更内容 / テスト / 手動確認 / `Closes #45`。attribution は付けない
 - ⏸ 利用者確認: push と PR の作成の前に、コミットの一覧と本文案を示す
 - 完了条件: PR の URL を記録し、CI (ubuntu、windows、msix) が通った
 
-### S6. 後始末  [ ] 未着手
+### S6. 後始末  [x] 完了
 - 担当: メイン / 依存: S5
 - ⏸ 利用者確認: この PC に残っている `rmemo-preview-*` を消してよいか。消す前に中を見直し、空か、上の試験用の名前のファイルだけのものに限る
 - ⏸ 利用者確認: 計画を完了にしたコミットを、マージの前に push して PR に含めてよいか
@@ -76,6 +76,8 @@
 - 2027-01-02 S2: `Fixture` の `Drop` とテスト 1 件を追加。足したテストは、`Drop` の無いコードで失敗し、あると通る
 - 2027-01-02 S3: fmt と clippy は指摘なし。memo-core 657 件、rmemo 375 件が PASS (5 件 ignored)。全件の実行の前後で `rmemo-preview-*` は 166 個のまま、新しく増えたものは 0 個
 - 2027-01-02 S4: `/code-review` (medium) の指摘は無し
+- 2027-01-02 S5: PR https://github.com/cbtks/rmemo/pull/48 を作成。CI (ubuntu、windows、msix) はすべて通った。ubuntu では memo-core 690 件、rmemo 377 件が PASS (5 件 ignored)
+- 2027-01-02 S6: この PC に残っていた `rmemo-preview-*` 166 個は、利用者の了承を得て、空か試験用の名前のファイルだけであることを確かめてから消した。範囲外の問題は見つからず、起票は無し
 
 ## 改訂履歴
 
