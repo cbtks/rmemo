@@ -181,6 +181,77 @@ export component AboutWindow inherits Window {
     }
 }
 
+// 起動できない理由を示す窓 (#44)。MainWindow を作る前に、これだけを出す。
+// 設定を読む前なので、配色は Palette のまま (システムの外観に合う) にする。
+export component StartupErrorWindow inherits Window {
+    title: "xmemo";
+    icon: @image-url("../assets/icons/xmemo-256.png");
+    // 幅を決めて折り返し、高さは文面に合わせる
+    width: 480px;
+    min-height: root.content-height;
+    preferred-height: root.content-height;
+    background: Palette.background;
+
+    in property <string> message;
+    // 文面とボタンが収まる高さ
+    out property <length> content-height: content.preferred-height;
+    // [OK] の中心。テスト用
+    out property <length> ok-x: ok-area.absolute-position.x + ok-area.width / 2;
+    out property <length> ok-y: ok-area.absolute-position.y + ok-area.height / 2;
+    callback close-window();
+
+    FocusScope {
+        init => {
+            self.focus();
+        }
+        key-pressed(e) => {
+            if (e.text == Key.Escape || e.text == Key.Return) {
+                root.close-window();
+                return accept;
+            }
+            return reject;
+        }
+
+        content := VerticalLayout {
+            padding: 16px;
+            spacing: 16px;
+            alignment: start;
+
+            Text {
+                text: root.message;
+                color: Palette.foreground;
+                // 空白の無い長い値も、窓の幅で折り返す
+                wrap: word-wrap;
+            }
+
+            HorizontalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 96px;
+                    height: 28px;
+                    background: Palette.control-background;
+                    border-width: 1px;
+                    border-color: Palette.border;
+                    border-radius: 3px;
+
+                    Text {
+                        text: "OK";
+                        color: Palette.control-foreground;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    ok-area := TouchArea {
+                        clicked => {
+                            root.close-window();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 // システムの外観を読むだけの、表に出さない窓。MainWindow の `Palette.color-scheme` は外観の選択で
 // 上書きするので、システムの値はこちらの窓 (上書きしない) から読む。
 export component SystemProbe inherits Window {

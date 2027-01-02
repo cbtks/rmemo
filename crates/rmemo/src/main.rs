@@ -18,6 +18,7 @@ mod preview_ui;
 mod remote_ui;
 mod session;
 mod startup;
+mod startup_error;
 mod tabs;
 mod view;
 mod winit_hook;
@@ -55,6 +56,10 @@ use memo_core::storage::Storage;
 slint::include_modules!();
 
 fn main() -> Result<(), slint::PlatformError> {
+    // 二重起動の確認とデータの読み書きの前に調べる。パニックの記録も error.log に書くので、その前に置く。
+    if startup_error::report_invalid_env() {
+        std::process::exit(1);
+    }
     errlog::install_panic_hook();
     let result = run();
     if let Err(e) = &result {
