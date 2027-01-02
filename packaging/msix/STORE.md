@@ -293,6 +293,7 @@ To exit, use menu "ファイル" (File) > "終了" (Quit).
 1. 公開の前に、確認に使う PC に、Store から前の版を入れ、無名メモを書き、設定を変えておく (公開の後では、前の版を入れられない)。`package.ps1 -Run` の登録が残っていれば、先に外す。
 2. 上の手順 1 と 2 のとおりに、版を上げた `.msix` を用意する。
 3. 「このバージョンの最新情報」と "What's new in this version" を、前に公開した版からの変更に書き直す。
+   PR の前に、下の「公開の前にサンドボックスで確かめる」も行う。
 4. Partner Center で更新の提出を作り、次を変える。ほかは前の提出のまま使う。
    - 価格と使用可能状況: 公開の範囲と、公開する国は変えない。
    - パッケージ: 前の版の `.msix` を、手順 2 のものに差し替える。
@@ -300,3 +301,14 @@ To exit, use menu "ファイル" (File) > "終了" (Quit).
    - 提出のオプション: 審査担当者向けの注記を変えたときは、入れ直す。
 5. 公開されたら、手順 1 の PC で更新し、版が上がったことと、無名メモと設定が残ることを確かめる。
 6. 入れた人の版は、元に戻せない。問題があれば、直して、さらに上の版を出す。
+
+### 公開の前にサンドボックスで確かめる
+
+Store 版を使っている PC では、データが消えるので `package.ps1 -Run` を使えない。代わりに Windows サンドボックス (Pro 以上。Windows の機能 `Containers-DisposableClientVM` を有効にして、再起動する) を使うと、PC のデータに触れずに、パッケージ版の動きを確かめられる。1.3.0 で確かめた方法:
+
+1. `package.ps1` で作った `.msix` を ZIP として展開し、`[Content_Types].xml` と `AppxBlockMap.xml` を除く。置き場所は `target\` の下にし、コミットしない。
+2. `.wsb` の設定で、展開したものと試験用のファイルを読み取り専用で渡す。`~/.ssh` や本物のデータは渡さない。
+3. サンドボックスの中で、開発者モードにし (`HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock` の `AllowDevelopmentWithoutDevLicense` を 1)、展開したものを `C:\` の下に写して、`Add-AppxPackage -Register <場所>\AppxManifest.xml` で登録する。署名は要らない。
+4. `%LOCALAPPDATA%\Microsoft\WindowsApps\xmemo.exe` で起動して確かめる。
+
+サンドボックスは、閉じると中身が消える。初めから入っているアプリが少なく、`.txt` などは xmemo が既定になる。前の版からの更新と、ほかのアプリとの組み合わせは確かめられないので、公開の後に見る。
