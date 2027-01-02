@@ -53,7 +53,7 @@
 - 最新の `main` からブランチを作り、`docs/issue/44/PLANS.md` をコミットする
 - 完了条件: 作業ブランチ上で `git status` がクリーン
 
-### S2. memo-core  [~] 実行中
+### S2. memo-core  [x] 完了
 - 担当: general-purpose / 依存: S1
 - 対象: `crates/memo-core/src/osdep.rs` だけ。`unicode_vars` と `invalid_vars` を足し、`from_process` を直す。説明も「名前か値が Unicode でない変数は、無いものとして扱う」に直す
 - 正しくない文字列は、Windows は `OsString::from_wide` (`0xD800`)、unix は `OsString::from_vec` (`0xFF`) で作る
@@ -62,7 +62,7 @@
 - テスト 3: テストの実行ファイルを子プロセスで起動し (`instance.rs` の `RMEMO_TEST_ROLE` と同じ流儀)、正しくない変数を渡しても `from_process` が panic せず、ほかの変数を読める
 - 完了条件: テスト 3 が修正前のコードでは失敗し、修正後は通る。`cargo test -p memo-core osdep` が PASS
 
-### S3. rmemo  [ ] 未着手
+### S3. rmemo  [~] 実行中
 - 担当: general-purpose / 依存: S2
 - 対象: `ui/subwindows.slint`、`ui/main.slint` (窓の公開)、`main.rs`、`errlog.rs`、文面を作る関数とテスト
 - 完了条件: 文面 (1 つ、複数)、[OK]・Enter・Esc・× で終わることのテストを足し、`cargo test -p rmemo` が PASS
@@ -117,6 +117,7 @@
 ## 進捗ログ
 
 - 2027-01-02 S1: ブランチを作り、計画をコミット
+- 2027-01-02 S2: `unicode_vars` と `invalid_vars` を実装。子プロセスのテストは、修正前のコードで失敗し、修正後に通る。`cargo test -p memo-core osdep` は 41 件 PASS。unix 側のテストは、この PC ではビルドできないので CI の ubuntu で確かめる
 
 ## 改訂履歴
 

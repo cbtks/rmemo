@@ -5,6 +5,7 @@
 //! 実環境を使う薄い関数は `*_here` / `Env::from_process` / `Os::current`。
 
 use std::collections::HashMap;
+use std::ffi::{OsStr, OsString};
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -69,11 +70,12 @@ impl Env {
         self
     }
 
-    /// 実行中のプロセスの環境変数とホーム (取れなければ `.`)。UTF-8 でない値は無いものとして扱う。
+    /// 実行中のプロセスの環境変数とホーム (取れなければ `.`)。
+    /// 名前か値が Unicode でない変数は、無いものとして扱う (xmemo が使う変数の誤りは `invalid_vars` で調べる)。
     /// Windows の自分のパッケージとして動いているときは、そのファミリ名も入れる。
     pub fn from_process() -> Self {
         Env {
-            vars: std::env::vars().collect(),
+            vars: unicode_vars(std::env::vars_os()),
             package_family: current_package_family(),
             home: std::env::home_dir().unwrap_or_else(|| PathBuf::from(".")),
         }
@@ -91,6 +93,54 @@ impl Env {
     pub fn package_family(&self) -> Option<&str> {
         self.package_family.as_deref()
     }
+}
+
+/// 名前と値の両方が Unicode の変数だけを残す。`std::env::vars` は、Unicode でないものが 1 つでもあると panic する。
+fn unicode_vars(vars: impl IntoIterator<Item = (OsString, OsString)>) -> HashMap<String, String> {
+    vars.into_iter()
+        .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
+        .collect()
+}
+
+// xmemo が自分で読む環境変数。`invalid_vars` はこの順に返す。
+// xmemo が環境変数を新しく読むようにしたら、ここにも足す (`instance.rs` と `errlog.rs` で読むものも含む)。
+/// 両方の OS で使う変数。
+const COMMON_VARS: &[&str] = &[
+    "RMEMO_DIR",
+    "RMEMO_SINGLE_INSTANCE",
+    "RMEMO_DEBUG",
+    "LOGNAME",
+    "USER",
+    "LNAME",
+    "USERNAME",
+];
+/// Windows だけで使う変数。
+const WINDOWS_VARS: &[&str] = &["APPDATA", "LOCALAPPDATA", "PATHEXT"];
+/// Linux だけで使う変数。
+const LINUX_VARS: &[&str] = &["HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR", "SSH_AUTH_SOCK"];
+
+/// xmemo が使う環境変数のうち、値が Unicode でないもの。名前と、表示用の値 (正しくない文字は `\u{FFFD}`) の組で、
+/// 決まった順に返す。名前は、Windows では ASCII の大文字と小文字を区別しない。
+pub fn invalid_vars(
+    os: Os,
+    vars: impl IntoIterator<Item = (OsString, OsString)>,
+) -> Vec<(String, String)> {
+    let invalid: Vec<(OsString, OsString)> = vars
+        .into_iter()
+        .filter(|(_, v)| v.to_str().is_none())
+        .collect();
+    let (os_vars, same): (_, fn(&OsStr, &str) -> bool) = match os {
+        Os::Windows => (WINDOWS_VARS, |k, name| k.eq_ignore_ascii_case(name)),
+        Os::Linux => (LINUX_VARS, |k, name| k == name),
+    };
+    COMMON_VARS
+        .iter()
+        .chain(os_vars)
+        .filter_map(|name| {
+            let (_, v) = invalid.iter().find(|(k, _)| same(k, name))?;
+            Some(((*name).to_owned(), v.to_string_lossy().into_owned()))
+        })
+        .collect()
 }
 
 /// xmemo のパッケージのファミリ名の、発行元のハッシュより前の部分 (マニフェストの Identity の Name と `_`)。
@@ -799,6 +849,153 @@ mod tests {
     fn empty_env_values_are_ignored() {
         let env = Env::new("/h").with("RMEMO_DIR", "").with("APPDATA", "");
         assert_eq!(data_dir(WIN, &env), Path::new("/h/AppData/Roaming/xmemo"));
+    }
+
+    // ---- Unicode でない環境変数 ----
+
+    /// `head` の後ろに、Unicode でない 1 文字を付けた文字列。
+    #[cfg(windows)]
+    fn bad(head: &str) -> OsString {
+        use std::os::windows::ffi::OsStringExt;
+        // 対になっていないサロゲート
+        let units: Vec<u16> = head.encode_utf16().chain([0xD800]).collect();
+        OsString::from_wide(&units)
+    }
+
+    /// `head` の後ろに、Unicode でない 1 文字を付けた文字列。
+    #[cfg(unix)]
+    fn bad(head: &str) -> OsString {
+        use std::os::unix::ffi::OsStringExt;
+        let mut bytes = head.as_bytes().to_vec();
+        bytes.push(0xFF);
+        OsString::from_vec(bytes)
+    }
+
+    #[test]
+    fn unicode_vars_drops_only_invalid_pairs() {
+        let vars = unicode_vars([
+            ("A".into(), "1".into()),
+            ("BAD_VALUE".into(), bad("x")),
+            (bad("BAD_NAME"), "2".into()),
+            ("日本語".into(), "値".into()),
+            ("EMPTY".into(), "".into()),
+        ]);
+        let want = [("A", "1"), ("日本語", "値"), ("EMPTY", "")]
+            .map(|(k, v)| (k.to_owned(), v.to_owned()));
+        assert_eq!(vars, HashMap::from(want));
+    }
+
+    // 対象の変数。定数を使わずに書き、一覧の漏れと順の違いを見つける
+    const COMMON: [&str; 7] = [
+        "RMEMO_DIR",
+        "RMEMO_SINGLE_INSTANCE",
+        "RMEMO_DEBUG",
+        "LOGNAME",
+        "USER",
+        "LNAME",
+        "USERNAME",
+    ];
+    const WIN_ONLY: [&str; 3] = ["APPDATA", "LOCALAPPDATA", "PATHEXT"];
+    const LIN_ONLY: [&str; 4] = ["HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR", "SSH_AUTH_SOCK"];
+
+    #[test]
+    fn invalid_vars_finds_all_in_order() {
+        for (os, own, other) in [
+            (WIN, &WIN_ONLY[..], &LIN_ONLY[..]),
+            (LIN, &LIN_ONLY[..], &WIN_ONLY[..]),
+        ] {
+            let names: Vec<&str> = COMMON.iter().chain(own).copied().collect();
+            let want: Vec<(String, String)> = names
+                .iter()
+                .map(|n| (n.to_string(), format!("{n}-\u{FFFD}")))
+                .collect();
+            // 対象外の変数と、もう一方の OS だけの変数も混ぜる
+            let mut vars: Vec<(OsString, OsString)> = names
+                .iter()
+                .chain(other)
+                .chain(&["PATH", "XMEMO_BAD"])
+                .map(|n| (n.into(), bad(&format!("{n}-"))))
+                .collect();
+            vars.push((bad("RMEMO_DIR"), bad("x")));
+            assert_eq!(invalid_vars(os, vars.clone()), want, "{os:?}");
+            // 入力の順が違っても、返す順は同じ
+            vars.reverse();
+            assert_eq!(invalid_vars(os, vars), want, "{os:?}");
+        }
+    }
+
+    #[test]
+    fn invalid_vars_ignores_valid_values() {
+        for os in [WIN, LIN] {
+            let names = || COMMON.iter().chain(&WIN_ONLY).chain(&LIN_ONLY);
+            for value in ["", "C:\\メモ"] {
+                let vars = names().map(|n| (n.into(), value.into()));
+                assert_eq!(invalid_vars(os, vars), [], "{os:?} {value:?}");
+            }
+            // 正しい値に混ざった 1 つだけを返す
+            let vars = names().map(|n| {
+                let v = if *n == "USER" { bad("u") } else { "ok".into() };
+                (n.into(), v)
+            });
+            let want = [("USER".to_owned(), "u\u{FFFD}".to_owned())];
+            assert_eq!(invalid_vars(os, vars), want, "{os:?}");
+        }
+    }
+
+    // 名前の大文字と小文字は、Windows だけ区別しない。返す名前は一覧の表記
+    #[test]
+    fn invalid_vars_name_case() {
+        let vars = || [("LocalAppData", "a"), ("rmemo_dir", "b")].map(|(k, v)| (k.into(), bad(v)));
+        let want = [("RMEMO_DIR", "b\u{FFFD}"), ("LOCALAPPDATA", "a\u{FFFD}")]
+            .map(|(k, v)| (k.to_owned(), v.to_owned()));
+        assert_eq!(invalid_vars(WIN, vars()), want);
+        assert_eq!(invalid_vars(LIN, vars()), []);
+    }
+
+    // 子プロセスは、このテストバイナリ自身を `--exact osdep::tests::from_process_child` で起動し、
+    // 環境変数 RMEMO_TEST_OSDEP_CHILD で子だと分かる。環境変数が無ければ何もしない。
+    #[test]
+    fn from_process_child() {
+        if std::env::var_os("RMEMO_TEST_OSDEP_CHILD").is_none() {
+            return;
+        }
+        // 正しくない変数が、本当に渡っていることを先に確かめる
+        assert_eq!(
+            std::env::var_os("RMEMO_TEST_OSDEP_BAD_VALUE"),
+            Some(bad("x"))
+        );
+        assert!(std::env::vars_os().any(|(k, _)| k == bad("RMEMO_TEST_OSDEP_BAD_NAME")));
+        let env = Env::from_process();
+        assert_eq!(env.get("RMEMO_TEST_OSDEP_GOOD"), Some("正しい値"));
+        assert!(
+            !env.vars
+                .keys()
+                .any(|k| k.starts_with("RMEMO_TEST_OSDEP_BAD"))
+        );
+    }
+
+    // Unicode でない環境変数があっても、`from_process` は panic しない (#44)
+    #[test]
+    fn from_process_skips_non_unicode_vars() {
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "osdep::tests::from_process_child",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env("RMEMO_TEST_OSDEP_CHILD", "1")
+            .env("RMEMO_TEST_OSDEP_GOOD", "正しい値")
+            .env("RMEMO_TEST_OSDEP_BAD_VALUE", bad("x"))
+            .env(bad("RMEMO_TEST_OSDEP_BAD_NAME"), "1")
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{}\n{stdout}\n{stderr}", out.status);
+        // 名前の誤りで 0 件のまま成功していない
+        assert!(stdout.contains("1 passed"), "{stdout}");
     }
 
     // ---- パッケージ (MSIX) ----
