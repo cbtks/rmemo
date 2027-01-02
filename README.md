@@ -118,6 +118,12 @@ xmemo /ssh:user@host:/home/user/a.txt
 | `RMEMO_SINGLE_INSTANCE` | `0` / `false` / `off` / `no` で二重起動の防止を無効にする |
 | `RMEMO_DEBUG` | `1` のとき、キーの記録を `error.log` に書く (打った文字も入るので、普段は使わない) |
 
+xmemo が使う環境変数の値が Unicode として正しくないときは、その名前と値をダイアログに示し、[OK] を押すと終了します (`error.log` には書きません)。値を直してから、もう一度起動してください。対象は次の変数です。ほかの変数は、正しくなくても影響しません。
+
+- 共通: 上の 3 つと、`LOGNAME`、`USER`、`LNAME`、`USERNAME`
+- Windows: `APPDATA`、`LOCALAPPDATA`、`PATHEXT`
+- Ubuntu: `HOME`、`XDG_DATA_HOME`、`XDG_RUNTIME_DIR`、`SSH_AUTH_SOCK`
+
 エラーとパニックは、標準エラー出力 (あれば) と、データの場所の `error.log` に追記します (200KB を超えたら、後ろの 100KB だけ残す)。
 
 ## キー操作

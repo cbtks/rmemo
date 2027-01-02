@@ -60,7 +60,7 @@ rmemo (リポジトリと crate の名前。実行ファイルと画面に出る
 | `textio` | UTF-8 / CP932、改行、BOM、原子的な保存、外部変更の検知 (DiskStamp) |
 | `storage` | データの場所の下のファイル、無名メモの名前、`session.json` (`window_position` を含む) |
 | `placement` | ウィンドウの位置とディスプレイの構成 (`WindowPosition`、`Display`)。保存した位置を戻してよいかの判定 (`restore`。構成が違う、上端が画面の外なら捨てる) |
-| `osdep` | OS ごとの違い (データの場所、`mermaid.min.js` の場所、プレビューの置き場所、既定のフォント、既定の改行、URL を開く、関連付けられたアプリを調べて開く)。Windows で自分のパッケージ (MSIX。ファミリ名が `cbtks.xmemo_` で始まる) として動くときは、`Env::from_process()` がファミリ名を取り、場所を `%LOCALAPPDATA%\Packages\<ファミリ名>\LocalCache\{Roaming,Local}\xmemo` の下にする (AppData への書き込みの振り替え先と同じ実在のパス。ブラウザなど外部のアプリに渡せる)。`RMEMO_DIR` はデータの場所にだけ効き、パッケージより優先。`is_redirected` は、保存した先が `LocalCache` に振り替えられたかを判定する (`fileops` が保存の後にステータスバーで知らせる)。`association` は関連付けられたアプリ (なし、xmemo 自身、ほかのアプリ、分からない) を調べ、`open_associated` が開く。`is_dangerous` は OS による危険の判定 (Windows は `AssocIsDangerous` と `PATHEXT`、Linux は実行の権限)。`external_path` は、振り替えられたファイルの実在のパスを返す |
+| `osdep` | OS ごとの違い (データの場所、`mermaid.min.js` の場所、プレビューの置き場所、既定のフォント、既定の改行、URL を開く、関連付けられたアプリを調べて開く)。Windows で自分のパッケージ (MSIX。ファミリ名が `cbtks.xmemo_` で始まる) として動くときは、`Env::from_process()` がファミリ名を取り、場所を `%LOCALAPPDATA%\Packages\<ファミリ名>\LocalCache\{Roaming,Local}\xmemo` の下にする (AppData への書き込みの振り替え先と同じ実在のパス。ブラウザなど外部のアプリに渡せる)。`RMEMO_DIR` はデータの場所にだけ効き、パッケージより優先。`is_redirected` は、保存した先が `LocalCache` に振り替えられたかを判定する (`fileops` が保存の後にステータスバーで知らせる)。`association` は関連付けられたアプリ (なし、xmemo 自身、ほかのアプリ、分からない) を調べ、`open_associated` が開く。`is_dangerous` は OS による危険の判定 (Windows は `AssocIsDangerous` と `PATHEXT`、Linux は実行の権限)。`external_path` は、振り替えられたファイルの実在のパスを返す。`invalid_vars` は、xmemo が使う環境変数のうち値が Unicode でないものを返す (対象は `COMMON_VARS`、`WINDOWS_VARS`、`LINUX_VARS`。環境変数を新しく読むようにしたら、ここと README の一覧に足す) |
 | `theme` | 外観の正規化と配色の表 |
 | `preview` | M-p で開くファイルの種類の判定 (`preview_kind`。開かない拡張子は `BLOCKED_EXTENSIONS`。変えたら README の一覧も直す) と、一時ファイルの名前。Markdown から HTML を作る (comrak。行番号、Mermaid、CSP)。大きな図を窓の幅まで広げる CSS と、描画と拡大表示の script (`MERMAID_CSS`、`MERMAID_JS`) は rviewer (cbtks/rviewer) の `preview.rs` から写して直したもの。図のある文書にだけ入れ、head の `<script>` は 2 つ (mermaid.js と `MERMAID_JS`) のまま |
 | `editor` (`editor/`) | 文書のモデル (ropey の本文、カーソル、マーク、undo のまとまり、kill-line の追記) と編集コマンド |
@@ -80,6 +80,7 @@ rmemo (リポジトリと crate の名前。実行ファイルと画面に出る
 |---|---|
 | `ui/*.slint` | ウィンドウ、タブの帯、編集領域、ダイアログ、フォントの選択、ヘルプと About |
 | `main.rs`, `startup.rs` | 起動、二重起動の受け口、引数のファイルと場所を開く処理、ウィンドウを前面に出す処理 |
+| `startup_error.rs` | xmemo が使う環境変数の値が正しくないとき、`main` の最初にダイアログ (`StartupErrorWindow`) で示し、終了コード 1 で終わる。`error.log` には書かない |
 | `app.rs` | 画面の状態、キーの振り分け、コマンドの実行 |
 | `keys.rs`, `winit_hook.rs` | Slint / winit のキーイベントを `KeyInput` に変える。CapsLock を Ctrl にする処理と、IME の変換中の文字 |
 | `view.rs`, `metrics.rs` | 編集領域の描画のモデル、文字の幅の測定 |

@@ -72,17 +72,17 @@
 - `cargo fmt --all --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test -p memo-core --features testkit`、`cargo test -p rmemo`
 - 完了条件: すべて通る
 
-### S5. レビュー  [~] 実行中
+### S5. レビュー  [x] 完了
 - 担当: メイン / 依存: S4
 - `/code-review` で `main` との差分を見て、指摘を直すか、採らない理由を記録する。直したら S4 をやり直す
 - 完了条件: 未対応の指摘が無い
 
-### S6. ドキュメント  [ ] 未着手
+### S6. ドキュメント  [x] 完了
 - 担当: メイン / 依存: S5
 - `README.md` の環境変数の節に、正しくない値のときの動きを足す。`CLAUDE.md` の `osdep` と `main.rs` の行を直す。通信と保存するものは変わらないので、`PRIVACY.md` は変えない
 - 完了条件: 文書と実際の文面が一致する
 
-### S7. 実機での確認  [ ] 未着手
+### S7. 実機での確認  [~] 実行中
 - 担当: 利用者とメイン / 依存: S6
 - 本物のデータに触れないよう、`RMEMO_DIR`、`APPDATA`、`LOCALAPPDATA` を一時ディレクトリに向け、`RMEMO_SINGLE_INSTANCE=0` で起動する。`RMEMO_DIR` 自体を正しくない値にするときも、ほかの 2 つは向けたままにする
 - (a) 使わない変数 `XMEMO_BAD` が正しくない: 普通に起動する
@@ -120,6 +120,8 @@
 - 2027-01-02 S2: `unicode_vars` と `invalid_vars` を実装。子プロセスのテストは、修正前のコードで失敗し、修正後に通る。`cargo test -p memo-core osdep` は 41 件 PASS。unix 側のテストは、この PC ではビルドできないので CI の ubuntu で確かめる
 - 2027-01-02 S3: `startup_error.rs` と `StartupErrorWindow` を実装。調べる場所は、panic の記録 (`error.log`) を登録するより前の `main` の先頭にした。長い値は 200 文字に縮めて示す。ダイアログを出せないときは、標準エラー出力にだけ書いて終了コード 1 で終わる
 - 2027-01-02 S4: fmt と clippy は指摘なし。memo-core 657 件、rmemo 374 件が PASS (5 件 ignored)
+- 2027-01-02 S5: `/code-review` (medium) の指摘は無し
+- 2027-01-02 S6: `README.md` の環境変数の節と、`CLAUDE.md` の構成表を更新
 
 ## 改訂履歴
 
