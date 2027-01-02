@@ -63,11 +63,10 @@ Markdown は、Mermaid の図を含めて、既定のブラウザでプレビュ
 
 ### このバージョンの最新情報 (1500 文字まで)
 
-1.2.0 の文。Store で公開した前の版 (1.1.0) からの変更を書いてある。版を出すたびに、英語の "What's new in this version" と一緒に書き直す。
+1.3.0 の文。Store で公開した前の版 (1.2.0) からの変更を書いてある。版を出すたびに、英語の "What's new in this version" と一緒に書き直す。
 
 ```
-・コマンドラインから SSH のサーバーのファイルを開けるようにしました (例: xmemo /ssh:user@host:/home/user/a.txt)
-・終了の処理が、まれに終わらないことがある問題を直しました
+"M-p" で Markdown だけでなく、htmlやeml等も関連付いたアプリで開くことができるようになりました。
 ```
 
 ### 機能 (1 つ 200 文字、20 個まで)
@@ -151,11 +150,10 @@ xmemo is open source (MIT License). It has no usage reporting and no advertising
 
 ### What's new in this version
 
-1.2.0 の文 (1.1.0 からの変更)。日本語の「このバージョンの最新情報」と同じ内容にし、版を出すたびに一緒に書き直す。
+1.3.0 の文 (1.2.0 からの変更)。日本語の「このバージョンの最新情報」と同じ内容にし、版を出すたびに一緒に書き直す。
 
 ```
-- You can now open files on SSH servers from the command line (for example, xmemo /ssh:user@host:/home/user/a.txt).
-- Fixed a rare problem where xmemo might not finish exiting.
+"M-p" now opens not only Markdown but also other files, such as .html and .eml, in their associated apps.
 ```
 
 ### Features
@@ -235,6 +233,7 @@ B. Markdown preview (the diagram needs an Internet connection)
      graph TD; A-->B
      ```
 2. Menu "表示" (View) > "ファイルのプレビュー" (Preview file). The document opens in the default browser. The Mermaid diagram script is loaded from cdn.jsdelivr.net. Without an Internet connection, the source text of the diagram is shown instead. This is expected.
+3. For other files, such as .html or .csv, the same menu item opens the file in its associated app. If no app is associated, or the type could run a program (such as .bat), only a message is shown in the status bar.
 
 C. Opening files from File Explorer
 Right-click a .txt or .md file > "Open with" > xmemo. The file opens in a tab. If xmemo is already running, the file opens as a new tab in the running window. xmemo does not change the default app.
@@ -294,6 +293,7 @@ To exit, use menu "ファイル" (File) > "終了" (Quit).
 1. 公開の前に、確認に使う PC に、Store から前の版を入れ、無名メモを書き、設定を変えておく (公開の後では、前の版を入れられない)。`package.ps1 -Run` の登録が残っていれば、先に外す。
 2. 上の手順 1 と 2 のとおりに、版を上げた `.msix` を用意する。
 3. 「このバージョンの最新情報」と "What's new in this version" を、前に公開した版からの変更に書き直す。
+   PR の前に、下の「公開の前にサンドボックスで確かめる」も行う。
 4. Partner Center で更新の提出を作り、次を変える。ほかは前の提出のまま使う。
    - 価格と使用可能状況: 公開の範囲と、公開する国は変えない。
    - パッケージ: 前の版の `.msix` を、手順 2 のものに差し替える。
@@ -301,3 +301,14 @@ To exit, use menu "ファイル" (File) > "終了" (Quit).
    - 提出のオプション: 審査担当者向けの注記を変えたときは、入れ直す。
 5. 公開されたら、手順 1 の PC で更新し、版が上がったことと、無名メモと設定が残ることを確かめる。
 6. 入れた人の版は、元に戻せない。問題があれば、直して、さらに上の版を出す。
+
+### 公開の前にサンドボックスで確かめる
+
+Store 版を使っている PC では、データが消えるので `package.ps1 -Run` を使えない。代わりに Windows サンドボックス (Pro 以上。Windows の機能 `Containers-DisposableClientVM` を有効にして、再起動する) を使うと、PC のデータに触れずに、パッケージ版の動きを確かめられる。1.3.0 で確かめた方法:
+
+1. `package.ps1` で作った `.msix` を ZIP として展開し、`[Content_Types].xml` と `AppxBlockMap.xml` を除く。置き場所は `target\` の下にし、コミットしない。
+2. `.wsb` の設定で、展開したものと試験用のファイルを読み取り専用で渡す。`~/.ssh` や本物のデータは渡さない。
+3. サンドボックスの中で、開発者モードにし (`HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock` の `AllowDevelopmentWithoutDevLicense` を 1)、展開したものを `C:\` の下に写して、`Add-AppxPackage -Register <場所>\AppxManifest.xml` で登録する。署名は要らない。
+4. `%LOCALAPPDATA%\Microsoft\WindowsApps\xmemo.exe` で起動して確かめる。
+
+サンドボックスは、閉じると中身が消える。初めから入っているアプリが少なく、`.txt` などは xmemo が既定になる。前の版からの更新と、ほかのアプリとの組み合わせは確かめられないので、公開の後に見る。
