@@ -36,13 +36,13 @@
 - `crates/rmemo/src/tests_menu.rs`: `preview_dir_removed_on_quit` の近くに、終了せずに `Fixture` を捨ててもフォルダーが消えるテストを足す
 - 完了条件: 足したテストが、`Drop` の無いコードでは失敗し、あると通る
 
-### S3. 全件の確認  [~] 実行中
+### S3. 全件の確認  [x] 完了
 - 担当: メイン / 依存: S2
 - `cargo fmt --all --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test -p memo-core --features testkit`、`cargo test -p rmemo`
 - `cargo test -p rmemo` の前後で `rmemo-preview-*` の一覧を取って比べる
 - 完了条件: すべて通り、新しく増えたフォルダーが 0 個。残るものがあれば、作ったテストを調べて直す
 
-### S4. レビュー  [ ] 未着手
+### S4. レビュー  [~] 実行中
 - 担当: メイン / 依存: S3
 - `/code-review` で `main` との差分を見て、指摘を直すか、採らない理由を記録する。直したら S3 をやり直す
 - 完了条件: 未対応の指摘が無い
@@ -74,6 +74,7 @@
 
 - 2027-01-02 S1: ブランチを作り、計画をコミット
 - 2027-01-02 S2: `Fixture` の `Drop` とテスト 1 件を追加。足したテストは、`Drop` の無いコードで失敗し、あると通る
+- 2027-01-02 S3: fmt と clippy は指摘なし。memo-core 657 件、rmemo 375 件が PASS (5 件 ignored)。全件の実行の前後で `rmemo-preview-*` は 166 個のまま、新しく増えたものは 0 個
 
 ## 改訂履歴
 
