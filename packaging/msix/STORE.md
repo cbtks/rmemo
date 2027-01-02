@@ -36,9 +36,7 @@ xmemo は、マルチタブのテキストエディタです。AI との対話�
 
 タブを切り替えて、複数のテキストと Markdown を同時に開いて編集できます。名前を付けずにメモを書くこともでき、名前を付けていないタブの内容は自動で保存され、次に起動したときにタブとして戻ります。
 
-Markdown は、Mermaid の図を含めて、既定のブラウザでプレビューできます。プレビューにも、元の文書の行番号が付きます。HTML、メール、CSV など、そのほかのファイルは、関連付けられたアプリで開けます。
-
-キー操作は Emacs 風 (既定) と Windows 風を、メニューで切り替えられます。メニューの各項目には、対応するキーを併記しています。
+Markdown は、Mermaid の図を含めて、既定のブラウザでプレビューできます。プレビューにも、元の文書の行番号が付きます。
 
 ■ 主な機能
 ・タブで複数の文書を開いて編集
@@ -48,14 +46,13 @@ Markdown は、Mermaid の図を含めて、既定のブラウザでプレビュ
 ・HTML、メール、CSV などのファイルを、関連付けられたアプリで表示
 ・マウスで選んだ文字をクリップボードにコピー、右クリックで貼り付け
 ・文字コードは UTF-8 と Shift_JIS (CP932)。改行は CRLF と LF
-・SSH のサーバーのファイルを SFTP で開いて保存 (鍵、ssh-agent、パスワード、ProxyJump に対応)。コマンドラインからも開けます
+・SSH のサーバーのファイルを SFTP で開いて保存 (鍵、ssh-agent、パスワード、ProxyJump に対応)、コマンドラインからも開けます
 ・ライトとダークの外観 (Windows の設定に追従)
 
 ■ ご注意
 ・画面の言語は日本語だけです。
 ・アンインストールすると、名前を付けていないタブの内容 (無名メモ) と設定も消えます。残したいメモは、先に「名前を付けて保存」で、ドキュメントなどのフォルダーに保存してください。
 ・Mermaid の図や外部の画像を含む Markdown をプレビューすると、ブラウザが外部から読み込むことがあります。
-・スクリプトなど、開くとプログラムが動くおそれのある種類のファイルは、関連付けられたアプリで開けません。
 ・AppData フォルダーの直下などにファイルを保存すると、Windows がそのファイルをこのアプリ専用の場所に振り替えることがあります。そのときはステータスバーでお知らせします。
 
 オープンソース (MIT License) です。利用状況の送信や広告はありません。
@@ -74,14 +71,12 @@ Markdown は、Mermaid の図を含めて、既定のブラウザでプレビュ
 - タブで複数のテキストと Markdown を同時に編集
 - 名前を付けずに書いたメモを自動で保存し、次の起動で復元
 - Markdown をブラウザでプレビュー (行番号、Mermaid の図に対応)
-- HTML、メール、CSV などのファイルを、関連付けられたアプリで表示
-- Emacs 風と Windows 風のキー操作を切り替え
 - 行番号、インクリメンタルサーチ、置換
 - UTF-8 と Shift_JIS (CP932) に対応
-- SSH (SFTP) のサーバーのファイルを開いて保存 (鍵、ssh-agent、パスワード、ProxyJump)。コマンドラインからも開ける
-- 未知の SSH ホスト鍵は、指紋を表示して確認
+- SSH (SFTP) のサーバーのファイルを開いて保存 (鍵、ssh-agent、パスワード、ProxyJump)、コマンドラインからも開ける
 - マウスで選んでコピー、右クリックで貼り付け
 - ライトとダークの外観 (Windows の設定に追従)
+- HTML、EML、CSV などを開いている場合、関連付けられたアプリで表示
 
 ### キーワード (7 つまで)
 
@@ -123,9 +118,7 @@ xmemo is a multi-tab text editor. It is designed for writing short-lived text, s
 
 Switch between tabs to open and edit several text and Markdown documents at once. You can also write memos without giving them a file name. The contents of unnamed tabs are saved automatically and come back as tabs the next time you start xmemo.
 
-Markdown documents, including Mermaid diagrams, can be previewed in your default browser. The preview shows the line numbers of the original document. Other files, such as HTML, email, and CSV files, can be opened in their associated apps.
-
-Key bindings can be switched between Emacs-style (the default) and Windows-style from the menu. Each menu item shows its key.
+Markdown documents, including Mermaid diagrams, can be previewed in your default browser. The preview shows the line numbers of the original document.
 
 Main features
 - Open and edit several documents in tabs
@@ -142,7 +135,6 @@ Please note
 - The user interface is in Japanese only.
 - Uninstalling xmemo also removes the contents of unnamed tabs (unnamed memos) and the settings. Save any memos you want to keep with a name, in a folder such as Documents, before uninstalling.
 - When you preview Markdown that contains Mermaid diagrams or external images, your browser may load them from external servers.
-- Scripts and other types of files that could run a program when opened cannot be opened in their associated apps.
 - If you save a file directly in the AppData folder, Windows may redirect the file to a location private to this app. xmemo tells you in the status bar when this happens.
 
 xmemo is open source (MIT License). It has no usage reporting and no advertising.
@@ -161,14 +153,12 @@ xmemo is open source (MIT License). It has no usage reporting and no advertising
 - Edit several text and Markdown documents at once in tabs
 - Saves memos written without a file name automatically and restores them at the next start
 - Preview Markdown in your browser, with line numbers and Mermaid diagrams
-- Open HTML, email, CSV, and other files in their associated apps
-- Switch between Emacs-style and Windows-style key bindings
 - Line numbers, incremental search, and replace
 - UTF-8 and Shift_JIS (CP932) encodings
 - Open and save files on SSH (SFTP) servers (keys, ssh-agent, passwords, ProxyJump). You can also open them from the command line
-- Shows the fingerprint of unknown SSH host keys for confirmation
 - Copy by selecting with the mouse, and paste with a right click
 - Light and dark appearance that follows the Windows setting
+- Open files such as HTML, EML, and CSV in their associated apps
 - User interface in Japanese only
 
 ### Keywords
