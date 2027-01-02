@@ -136,6 +136,16 @@ pub(crate) fn setup_with(
     }
 }
 
+impl Drop for Fixture {
+    /// 終了の処理を通らないテストでも、プレビューの一時ディレクトリを残さない。
+    /// テストの失敗の途中でも呼ばれるので、`app` を借りられなければ何もしない (ここで panic しない)。
+    fn drop(&mut self) {
+        if let Ok(mut a) = self.app.try_borrow_mut() {
+            a.cleanup_preview();
+        }
+    }
+}
+
 impl Fixture {
     /// 一時ディレクトリを画面と同じ寿命にする。
     pub(crate) fn keep(&mut self, tmp: tempfile::TempDir) {
